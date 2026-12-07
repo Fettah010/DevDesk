@@ -80,7 +80,7 @@ public class ReleaseVersionSuggesterTests
     public void TrySuggestFromTags_FallsBackToCurrentVersionWhenChannelHasNoTag()
     {
         var succeeded = ReleaseVersionSuggester.TrySuggestFromTags(
-            ["v2.0.0", "v4.0.0-beta"],
+            (string[])["v2.0.0", "v4.0.0-beta"],
             "0.7.2",
             ReleaseBumpKind.Patch,
             ReleaseChannel.Dev,
@@ -103,7 +103,7 @@ public class ReleaseVersionSuggesterTests
     public void TrySuggestFromTags_IgnoresNonCanonicalTags(string invalidTag)
     {
         var succeeded = ReleaseVersionSuggester.TrySuggestFromTags(
-            [invalidTag],
+            (string[])[invalidTag],
             "0.6.0",
             ReleaseBumpKind.Patch,
             ReleaseChannel.Beta,

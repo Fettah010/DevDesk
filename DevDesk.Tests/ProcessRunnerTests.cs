@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DevDesk.Services;
+using ProcessOutputLine = DevDesk.Services.ProcessOutputLine;
 using Xunit;
 
 namespace DevDesk.Tests;

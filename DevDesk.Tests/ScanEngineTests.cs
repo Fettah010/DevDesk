@@ -275,7 +275,7 @@ public class ScanEngineTests
     {
         using var sandbox = new GitSandbox();
         var checkout = await sandbox.InitRepoAsync("RenamedCheckout");
-        var deep = Path.Combine(checkout, "bin", "x64", "Debug", "net10.0-windows");
+        var deep = Path.Combine(checkout, "bin", "x64", "Debug", "net11.0-windows");
         Directory.CreateDirectory(deep);
 
         var found = SelfLocator.FindSourceRepo(deep, sandbox.PathOf("no-local-appdata"));

@@ -32,12 +32,9 @@ public sealed class UiThreadHeartbeat
         _previousTimestamp = timestamp;
         var delay = elapsed - Interval;
         var longestOperation = _counters.TakeLongestUiOperationSinceLastSample();
-        if (delay > TimeSpan.Zero)
-        {
-            _counters.RecordUiDispatchDelay(
-                delay,
-                longestOperation?.Name,
-                longestOperation?.Elapsed);
-        }
+        _counters.RecordUiDispatchDelay(
+            delay,
+            longestOperation?.Name,
+            longestOperation?.Elapsed);
     }
 }

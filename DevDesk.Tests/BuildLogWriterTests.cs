@@ -124,12 +124,12 @@ public class BuildLogWriterTests
         using var writer = new BuildLogWriter(Path.Combine(sandbox.Directory, "paths.log"));
         var pump = new BuildOutputPump(null, writer, new BuildProblemCollector(), new TestClock());
 
-        pump.Report(new ProcessOutputLine(@"  App -> C:\out\bin\Debug\net10.0\App.dll", false, At));
-        pump.Report(new ProcessOutputLine(@"  App -> C:\out\bin\Debug\net10.0\publish\", false, At));
+        pump.Report(new ProcessOutputLine(@"  App -> C:\out\bin\Debug\net11.0\App.dll", false, At));
+        pump.Report(new ProcessOutputLine(@"  App -> C:\out\bin\Debug\net11.0\publish\", false, At));
 
         // dotnet publish prints the assembly first and the folder last; the
         // folder is the one a user would open (D-0.3.3).
-        Assert.Equal(@"C:\out\bin\Debug\net10.0\publish\", pump.OutputPath);
+        Assert.Equal(@"C:\out\bin\Debug\net11.0\publish\", pump.OutputPath);
     }
 
     [Fact]

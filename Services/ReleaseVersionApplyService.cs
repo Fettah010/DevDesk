@@ -116,7 +116,7 @@ public sealed class ReleaseVersionApplyService : IReleaseVersionApplyService
             : ReleaseChannels.ToName(channel.Value);
         var request = new ProcessRequest(
             _shell,
-            [
+            (string[])[
                 "-NoProfile",
                 "-NonInteractive",
                 "-ExecutionPolicy",

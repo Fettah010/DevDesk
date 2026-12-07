@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
+using Serilog.Events;
 
 namespace DevDesk.Services;
 
@@ -38,7 +39,10 @@ public static class PerfBudgets
     /// <summary>M5 — memory with a hundred repositories loaded.</summary>
     public const long WorkingSetBytes = 300L * 1024 * 1024;
 
-    /// <summary>M6 — observed UI dispatcher delay beyond the heartbeat cadence.</summary>
+    /// <summary>The M6 direct UI-operation budget; heartbeat lateness is diagnostic only.</summary>
+    public static TimeSpan UiOperation { get; } = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>Heartbeat threshold used for diagnostic aggregation; it is not an M6 operation budget.</summary>
     public static TimeSpan UiDispatchDelay { get; } = TimeSpan.FromMilliseconds(50);
 }
 
@@ -87,6 +91,13 @@ public sealed class PerfCounters
     private long _lastSettingsWriteMs = NotMeasured;
     private long _lastBuildMs = NotMeasured;
     private long _maxUiDispatchDelayTicks;
+    private long _lastUiDispatchDelayTicks = NotMeasured;
+    private long _uiDispatchSamples;
+    private long _uiDispatchLateSamples;
+    private long _uiDispatchOverBudgetSamples;
+    private long _maxUiOperationTicks;
+    private long _slowUiOperations;
+    private long _overBudgetUiOperations;
 
     private readonly TimeProvider _time;
 
@@ -102,7 +113,7 @@ public sealed class PerfCounters
     /// </summary>
     private TimeSpan _longestOperationSinceSample = TimeSpan.Zero;
     private string? _longestOperationSinceSampleName;
-    private int _longestOperationSinceSampleDepth;
+    private string? _maxUiOperationName;
 
     public PerfCounters(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
@@ -147,6 +158,55 @@ public sealed class PerfCounters
             var value = Interlocked.Read(ref _maxUiDispatchDelayTicks);
             return value == 0 ? null : TimeSpan.FromTicks(value);
         }
+    }
+
+    /// <summary>Most recent heartbeat lateness, or null until sampled.</summary>
+    public TimeSpan? LastUiDispatchDelay
+    {
+        get
+        {
+            var value = Interlocked.Read(ref _lastUiDispatchDelayTicks);
+            return value < 0 ? null : TimeSpan.FromTicks(value);
+        }
+    }
+
+    public long UiDispatchSamples => Interlocked.Read(ref _uiDispatchSamples);
+
+    public long UiDispatchLateSamples => Interlocked.Read(ref _uiDispatchLateSamples);
+
+    public long UiDispatchOverBudgetSamples => Interlocked.Read(ref _uiDispatchOverBudgetSamples);
+
+    /// <summary>Longest directly measured UI operation, or null until one completes.</summary>
+    public TimeSpan? MaxUiOperationElapsed
+    {
+        get
+        {
+            var value = Interlocked.Read(ref _maxUiOperationTicks);
+            return value == 0 ? null : TimeSpan.FromTicks(value);
+        }
+    }
+
+    public string? MaxUiOperationName => _maxUiOperationName;
+
+    public long SlowUiOperations => Interlocked.Read(ref _slowUiOperations);
+
+    public long OverBudgetUiOperations => Interlocked.Read(ref _overBudgetUiOperations);
+
+    public void LogUiResponsivenessSummary()
+    {
+        LoggingService.Log.Information(
+            "UI responsiveness summary: max operation {Operation} took {OperationMs} ms; " +
+            "{SlowOperations} slow / {OverBudgetOperations} over-budget operations; " +
+            "dispatcher heartbeat {Samples} samples, {LateSamples} late, " +
+            "{OverBudgetSamples} over budget, max lateness {MaxDelayMs} ms",
+            MaxUiOperationName ?? "<none measured>",
+            MaxUiOperationElapsed is { } operationElapsed ? (long)operationElapsed.TotalMilliseconds : -1,
+            SlowUiOperations,
+            OverBudgetUiOperations,
+            UiDispatchSamples,
+            UiDispatchLateSamples,
+            UiDispatchOverBudgetSamples,
+            MaxUiDispatchDelay is { } delay ? (long)delay.TotalMilliseconds : -1);
     }
 
     /// <summary>
@@ -205,46 +265,63 @@ public sealed class PerfCounters
     /// <summary>Counts a failure that has no duration of its own.</summary>
     public void RecordFailure() => Interlocked.Increment(ref _failures);
 
-    /// <summary>Retains the maximum delay observed by the UI dispatcher heartbeat.</summary>
+    /// <summary>Records heartbeat lateness and retains its maximum.</summary>
     /// <param name="delay">How far past the heartbeat cadence this sample arrived.</param>
-    /// <param name="duringOperation">
-    /// The operation the caller attributes the delay to. The heartbeat passes the
-    /// longest operation that completed since the previous sample; when omitted
-    /// the currently active operation is used.
-    /// </param>
-    /// <param name="operationElapsed">How long that operation held the UI thread, if known.</param>
+    /// <param name="duringOperation">Longest operation completed in the interval, if any.</param>
+    /// <param name="operationElapsed">Duration of that operation, if any.</param>
     public void RecordUiDispatchDelay(
         TimeSpan delay,
         string? duringOperation = null,
         TimeSpan? operationElapsed = null)
     {
         var ticks = Math.Max(0, delay.Ticks);
+        Interlocked.Increment(ref _uiDispatchSamples);
+        Interlocked.Exchange(ref _lastUiDispatchDelayTicks, ticks);
+        if (ticks > 0)
+        {
+            Interlocked.Increment(ref _uiDispatchLateSamples);
+        }
+
+        var overBudget = delay > PerfBudgets.UiDispatchDelay;
+        var overBudgetCount = overBudget
+            ? Interlocked.Increment(ref _uiDispatchOverBudgetSamples)
+            : Interlocked.Read(ref _uiDispatchOverBudgetSamples);
         var current = Interlocked.Read(ref _maxUiDispatchDelayTicks);
+        var newMaximum = false;
         while (ticks > current)
         {
             var observed = Interlocked.CompareExchange(ref _maxUiDispatchDelayTicks, ticks, current);
             if (observed == current)
             {
-                // Won the CAS: record which UI-thread operation was active.
-                MaxUiDispatchDelayDuring = duringOperation
-                    ?? (_uiOperations.Count > 0 ? _uiOperations.Peek().Name : null);
+                newMaximum = true;
+                MaxUiDispatchDelayDuring = duringOperation;
                 MaxUiDispatchDelayOperationElapsed = operationElapsed;
-                LoggingService.Log.Warning(
-                    "Startup: UI dispatch delay {Delay} ms during {Operation} ({OperationMs} ms on the UI thread)",
-                    (long)delay.TotalMilliseconds,
-                    MaxUiDispatchDelayDuring ?? "<idle>",
-                    operationElapsed is { } elapsed ? (long)elapsed.TotalMilliseconds : -1);
-                return;
+                break;
             }
 
             current = observed;
         }
+
+        if (newMaximum && delay >= SlowUiOperationThreshold)
+        {
+            LoggingService.Log.Write(
+                LogEventLevel.Debug,
+                "UI dispatcher heartbeat was late by {DelayMs} ms after a {CadenceMs} ms cadence; " +
+                "largest completed operation in the interval: {Operation} ({OperationMs} ms). " +
+                "Heartbeat lateness may include scheduler delay and is not operation duration. " +
+                "Over-budget samples: {OverBudgetSamples}",
+                (long)delay.TotalMilliseconds,
+                (long)UiThreadHeartbeat.Interval.TotalMilliseconds,
+                MaxUiDispatchDelayDuring ?? "<none observed>",
+                operationElapsed is { } elapsed ? (long)elapsed.TotalMilliseconds : -1,
+                overBudgetCount);
+        }
     }
 
     /// <summary>
-    /// Hands the heartbeat the longest UI operation completed since the previous
-    /// sample and resets the record, so each delay is attributed to the work that
-    /// occupied that specific window rather than to unrelated earlier work.
+    /// Hands the heartbeat the longest measured UI operation completed since the
+    /// previous sample and resets the record. This is interval correlation, not
+    /// proof that the operation caused any dispatcher lateness.
     /// </summary>
     public (string Name, TimeSpan Elapsed)? TakeLongestUiOperationSinceLastSample()
     {
@@ -252,7 +329,6 @@ public sealed class PerfCounters
         var elapsed = _longestOperationSinceSample;
         _longestOperationSinceSample = TimeSpan.Zero;
         _longestOperationSinceSampleName = null;
-        _longestOperationSinceSampleDepth = 0;
         return name is null ? null : (name, elapsed);
     }
 
@@ -274,10 +350,6 @@ public sealed class PerfCounters
             return;
         }
 
-        // Depth is taken before the pop, so the innermost scope has the largest
-        // depth and wins a tie: naming "dashboard xaml initialize" is more useful
-        // than naming the page-load scope that contains it.
-        var depth = _uiOperations.Count;
         var (name, startedAt) = _uiOperations.Pop();
         var elapsed = _time.GetElapsedTime(startedAt, _time.GetTimestamp());
         if (elapsed <= TimeSpan.Zero)
@@ -287,18 +359,35 @@ public sealed class PerfCounters
 
         if (elapsed >= SlowUiOperationThreshold)
         {
-            LoggingService.Log.Debug(
-                "UI operation {Operation} took {Elapsed} ms",
-                name,
-                (long)elapsed.TotalMilliseconds);
+            Interlocked.Increment(ref _slowUiOperations);
+            if (elapsed > PerfBudgets.UiOperation)
+            {
+                Interlocked.Increment(ref _overBudgetUiOperations);
+                LoggingService.Log.Warning(
+                    "UI operation exceeded the M6 budget: {Operation} took {ElapsedMs} ms (budget {BudgetMs} ms)",
+                    name,
+                    (long)elapsed.TotalMilliseconds,
+                    (long)PerfBudgets.UiOperation.TotalMilliseconds);
+            }
+            else
+            {
+                LoggingService.Log.Information(
+                    "UI operation {Operation} took {ElapsedMs} ms",
+                    name,
+                    (long)elapsed.TotalMilliseconds);
+            }
         }
 
-        if (depth > _longestOperationSinceSampleDepth
-            || (depth == _longestOperationSinceSampleDepth && elapsed > _longestOperationSinceSample))
+        if (elapsed > _longestOperationSinceSample)
         {
             _longestOperationSinceSample = elapsed;
             _longestOperationSinceSampleName = name;
-            _longestOperationSinceSampleDepth = depth;
+        }
+
+        if (elapsed.Ticks > Interlocked.Read(ref _maxUiOperationTicks))
+        {
+            Interlocked.Exchange(ref _maxUiOperationTicks, elapsed.Ticks);
+            _maxUiOperationName = name;
         }
     }
 

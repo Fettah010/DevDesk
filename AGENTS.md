@@ -30,8 +30,10 @@ faked. The map is
 `docs\DEVDESK-ROADMAP.md`; each version's work order and evidence log is in
 `docs\versions\`.
 
-The v0.7.0 work order is now being implemented on `main`; it is not release
-ready. Its acceptance gaps and evidence are tracked in `docs\versions\V0.7.0.md`.
+The v0.7.0 work order was accepted as passed on 2026-12-07. The accepted M6
+outlier and unperformed install/update-path and manual accessibility checks are
+recorded as exceptions in `docs\versions\V0.7.0.md`; this does not create a new
+release or tag.
 
 ## Ecosystem layout (this app does not live alone)
 
@@ -103,7 +105,7 @@ template inside `DevEcosystem\` (see TemplatesPage default location).
 
 ```powershell
 dotnet build -c Debug -p:Platform=x64
-.\bin\x64\Debug\net10.0-windows10.0.19041.0\DevDesk.exe   # or dotnet run
+.\bin\x64\Debug\net11.0-windows10.0.19041.0\DevDesk.exe   # or dotnet run
 ```
 
 ## Tests
@@ -152,7 +154,7 @@ dotnet test ..\DevDesk.Tests -p:Platform=x64       # or from somewhere else
 | `Program.cs` | Entry point: `LoggingService.Initialize()`, `VelopackApp.Build()`, global exception handlers. |
 | `App.xaml` | **Sea-blue theme** resource dictionaries (Light/Dark) + `DevCardStyle` + `DevCornerRadius` (8px). |
 | `App.xaml.cs` | UI-thread exception logging + background auto-update check (Velopack, skipped when not installed). |
-| `MainWindow.xaml(.cs)` | Mica backdrop, custom title bar, theme-cycle button (left of the title — must never sit under the OS caption buttons), NavigationView → Dashboard/Projects/Templates/GitHub/DevDesk/Settings/Diagnostics. |
+| `MainWindow.xaml(.cs)` | Mica backdrop, native Windows title bar, shell-header theme toggle and running-operation strip, NavigationView → Dashboard/Projects/Templates/GitHub/DevDesk/Settings/Diagnostics. |
 | `Models/ProjectModel.cs` | Project/Workspace card model + `CommitInfo` + `ComponentInfo`. |
 | `Services/ScanEngine.cs` | The scanner — walks enabled roots at their configured depths with ordered ignores, detects repos by `.git`/project marker, resolves checkout identity and reads branch, dirty/behind, remote host, last 3 commits, and csproj version. Supports a single known-checkout refresh. Never lists DevDesk; returns it as the self workspace. |
 | `Services/ProjectCatalog.cs` / `AppServices.cs` | The in-session snapshot: one scan, joined by every page (`GetOrRefreshAsync`), with targeted checkout and root reconciliation refreshes; `AppServices` is the service graph for pages with parameterless constructors. |
@@ -164,7 +166,7 @@ dotnet test ..\DevDesk.Tests -p:Platform=x64       # or from somewhere else
 | `Services/GitService.cs` / `GitStatusParser.cs` | Typed read/write boundary over `GitRunner`: structured failures, credential redaction, detailed Git state, and explicit stage/commit/fetch/pull/push/branch/tag/conflict operations. UI writes require previews and confirmations. |
 | `Services/ProjectOpenActions.cs` | Open-in-Explorer / reveal-in-Explorer / open-with-default-app (ShellExecute) + solution/project marker finder — all argument-list safe, never throws. |
 | `Services/WindowPlacement.cs` / `SingleInstance.cs` / `Routes.cs` | Placement clamped onto a real display; one window per session (second launch focuses the first); the single list of navigation tags. |
-| `Services/ThemeService.cs` | Applies System/Light/Dark to the window root. |
+| `Services/ThemeService.cs` | Applies System/Light/Dark to the window root and the native Windows titlebar theme. |
 | `Services/SettingsService.cs` | JSON settings (`%LocalAppData%\DevDesk\settings.json`, `schemaVersion: 1`), theme / channel / last route / window persisted, unknown keys preserved. |
 | `Services/LoggingService.cs` | Serilog to `%LocalAppData%\DevDesk\Logs\applog-YYYYMMDD.log` (14 days) **plus** an in-memory ring (`LoggingService.Ring`, 2000 events) that Diagnostics reads; `DEVDESK_DATA_DIR` moves both settings and logs. |
 | `Services/LogRedaction.cs` / `RedactingTextFormatter.cs` / `DiagnosticsExport.cs` | Credential redaction on the way to disk and into the zip; the export bundle (`logs/`, `environment.txt`, `settings.redacted.json`, `manifest.json`). |
@@ -186,7 +188,7 @@ dotnet test ..\DevDesk.Tests -p:Platform=x64       # or from somewhere else
 | `Scripts/capture-page.ps1` | Screenshots one destination for review/evidence. |
 | `Scripts/ci.ps1` | **The CI gate locally** — restore once, build the test project/app reference once, then test without rebuilding at `-p:Platform=x64`; TRX into `artifacts\`. Matches `ci.yml`. |
 | `Scripts/ui-tests.ps1` / `DevDesk.UiTests/` | Opt-in FlaUI UIA3 smoke test; requires an interactive Windows desktop and stays outside required CI. |
-| `Scripts/benchmark-v07.ps1` / `DevDesk.Tests/V07ScaleBenchmarkTests.cs` | Opt-in v0.7 cache, first-card, search, and synthetic 8/50-repository performance checks; M4 currently fails and is a release blocker. |
+| `Scripts/benchmark-v07.ps1` / `DevDesk.Tests/V07ScaleBenchmarkTests.cs` | Opt-in v0.7 cache, first-card, search, and synthetic 8/50-repository performance checks; current M3/M4 benchmarks pass. M6's measured outlier and the unperformed install/manual checks were accepted as closure exceptions; see the v0.7 work order. |
 | `Services/ProjectRootWatcher.cs` / `ProjectOrganizationStore.cs` | Debounced filesystem invalidation and separately persisted pins, tags and recent-open metadata. |
 | `Services/WorkspaceTargetDiscovery.cs` | Bounded local solution/project discovery for the selected checkout. |
 | `.github/workflows/ci.yml` | Push/PR gate on `main`: build Release, test, artefacts on failure. **Required check name: `Build & test`.** |
@@ -312,8 +314,8 @@ drafts, and `--pre` is never passed.
   under the app source folders.
 - Busy/loading UX: any operation that can take a while must show the progress
   overlay (see DashboardPage/DevDeskPage) — never a frozen screen.
-- Use `MicaBackdrop` + custom-titlebar pattern; stay on the sea-blue theme /
-  8px radius resources in `App.xaml`.
+- Use `MicaBackdrop` + the native Windows title bar; stay on the sea-blue theme
+  / 8px radius resources in `App.xaml`.
 - `#` header comments explain intent (project style); do not add noisy inline
   comments.
 - Add real value only: no dependencies that aren't used.

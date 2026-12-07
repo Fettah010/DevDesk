@@ -13,7 +13,7 @@
 # An explicit -Version/-Channel must agree with the tag; mismatches are refused.
 #
 # Prerequisites:
-#   - .NET SDK 10 (global.json pins it)
+#   - .NET SDK 11 (global.json pins it)
 #   - vpk as a LOCAL tool:  dotnet tool restore   (manifest: .config/dotnet-tools.json)
 #   - GITHUB_TOKEN with `repo` scope, unless -NoUpload
 #
@@ -44,7 +44,7 @@ $ToolManifest = Join-Path $ProjectRoot ".config\dotnet-tools.json"
 
 $AppId     = "DevDesk"
 $MainExe   = "DevDesk.exe"
-$PublishDir  = Join-Path $ProjectRoot "bin\Release\net10.0-windows10.0.19041.0\$Runtime\publish"
+$PublishDir  = Join-Path $ProjectRoot "bin\Release\net11.0-windows10.0.19041.0\$Runtime\publish"
 $ReleasesDir = Join-Path $ProjectRoot "Releases"
 
 # ──────────────────────────────────────────────────────────────────────────────

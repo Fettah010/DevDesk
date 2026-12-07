@@ -26,12 +26,15 @@ the DevTem-WinUI 3 template live together in
 > **`docs/DEVDESK-ROADMAP.md`**; each version's work order lives in
 > **`docs/versions/`**.
 >
-> Measured and recorded (see `docs/versions/V0.7.0.md` §7): M1 app-side card
-> layout 690 ms (< 700 ms), M2 native HWND visibility 479–513 ms (< 400 ms),
-> M6 UI-thread delay 67–86 ms vs < 50 ms (XAML page construction remaining
-> cost). Passing: M3 8-repo scan 872 ms (< 1.5 s), M4 50-repo scan 1.86 s
-> (< 3 s), M5 working set 253 MiB (< 300 MB). M1–M6 are reported, not lowered;
-> v0.7.0 ships as beta.
+> `v0.7.0-beta` is published; v0.7 completion was accepted as passed on
+> 2026-12-07 (see `docs/versions/V0.7.0.md` §7). Latest .NET 11 Release
+> evidence: M1 cached
+> card 662 ms, M2 visible window 362 ms, M3 eight-repo scan 122 ms, M4
+> fifty-repo scan 609 ms at default parallelism, and M5 working set 242 MiB.
+> M6's UIA maximum was 49 ms; six isolated launches included a 58 ms outlier,
+> accepted without changing the 50 ms target. Installed/update-path and manual
+> accessibility checks were not run and are documented as accepted exceptions;
+> no new tag or publication was made.
 
 ## Run it — no terminal (double-click)
 
@@ -102,7 +105,7 @@ dotnet run
 - **Activity**: every build-family operation of this session plus the stored
   history — status, duration, exit code, first error, log path — with cancel,
   retry and open-log. Builds run one at a time; the rest queue and say so. A
-  running operation also appears in the title bar with its elapsed time and a
+  running operation also appears in the shell header with its elapsed time and a
   Stop button, and in the footer flyout.
 - **GitHub (released in v0.5.0)**: read-only releases per channel, Actions runs and
   pull requests for a selected local repository, with a token in Windows
@@ -138,7 +141,7 @@ dotnet run
 
 | Dependency | Version | Job | If removed |
 | --- | --- | --- | --- |
-| .NET + Windows App SDK | `net10.0-windows10.0.19041.0`, **WASDK 2.6.4** (unpackaged, self-contained) | WinUI 3 shell, Mica, title bar | the app does not exist |
+| .NET + Windows App SDK | `net11.0-windows10.0.19041.0`, **WASDK 2.6.4** (unpackaged, self-contained) | WinUI 3 shell, Mica, title bar | the app does not exist |
 | Windows SDK BuildTools | `10.0.28000.2957` | MSIX/manifest tooling used by Velopack | packaging fails |
 | Velopack | `1.2.161` | installer + self-update | no install/update path (dev builds still run) |
 | Serilog (+ File) | `4.4.0` / `7.0.0` | logging | Diagnostics goes dark |
@@ -180,8 +183,8 @@ dotnet tool restore                                # pinned vpk, no global insta
 
 Every push and pull request to `main` runs `.github/workflows/ci.yml`: build in
 **Release**, then the full test suite, both `-p:Platform=x64` (WinUI refuses
-AnyCPU). The SDK comes from `global.json` (`10.0.403`, `rollForward:
-latestFeature`), so a machine with 10.0.5xx still builds and CI and local runs
+AnyCPU). The SDK comes from `global.json` (`11.0.100`, `rollForward:
+latestFeature`), so a machine with a later .NET 11 feature band still builds and CI and local runs
 agree on the compiler. A tag cannot publish when that gate is red —
 `release.yml` runs the same commands as a `verify` job that `release` depends on,
 and refuses to republish a version that already exists on the feed.
@@ -204,7 +207,7 @@ half-remembered flags):
 ## Repo layout
 
 ```
-MainWindow.xaml(.cs)   # Shell: custom title bar + NavigationView + theme toggle
+MainWindow.xaml(.cs)   # Shell: native Windows title bar + NavigationView + theme toggle
 App.xaml               # Sea-blue theme dictionaries (light/dark) + shared card style
 Models/ProjectModel.cs # Project / workspace card model + CommitInfo + ComponentInfo
 Services/              # ScanEngine, ProjectCatalog, ProjectRootWatcher, ScanCacheStore,

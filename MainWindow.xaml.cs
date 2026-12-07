@@ -2,12 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using DevDesk.Controls;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Text;
 using Windows.Graphics;
 using DevDesk.Models;
 using DevDesk.Pages;
@@ -23,6 +27,15 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueueTimer _activityTimer;
     private DispatcherQueueTimer? _uiHeartbeatTimer;
     private readonly UiThreadHeartbeat _uiHeartbeat = new();
+    private Grid? _runningStrip;
+    private FontIcon? _runningGlyph;
+    private TextBlock? _runningText;
+    private TextBlock? _runningElapsed;
+    private InfoBadge? _activityBadge;
+    private Button? _recentButton;
+    private TextBlock? _recentSummary;
+    private Flyout? _recentFlyout;
+    private RecentActivityFlyout? _recentActivityContent;
     private bool _placementRestored;
     private bool _closed;
     private bool _activitySubscribed;
@@ -30,21 +43,22 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        this.InitializeComponent();
+        using (PerfCounters.Current.BeginUiOperation("window xaml initialize"))
+        {
+            this.InitializeComponent();
+        }
+
         StartupTimeline.Current.Mark(StartupTimeline.WindowXamlReady);
         this.Title = "DevDesk";
-        this.SystemBackdrop = new MicaBackdrop();
+        using (PerfCounters.Current.BeginUiOperation("window backdrop setup"))
+        {
+            this.SystemBackdrop = new MicaBackdrop();
+        }
 
-        // Native-feeling, theme-aware title bar: the app content extends into the
-        // caption area, Mica shows through it, and the caption buttons (min/max/
-        // close) stay OS-drawn with automatic light/dark colors.
-        this.ExtendsContentIntoTitleBar = true;
-        this.SetTitleBar(AppTitleBar);
-        this.AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
-        this.AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
-        this.AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
-
-        ApplyMinimumSize();
+        using (PerfCounters.Current.BeginUiOperation("window minimum size setup"))
+        {
+            ApplyMinimumSize();
+        }
 
         // Register this window's content as the theme root so ThemeService can
         // flip light/dark from any page. The root assignment is cheap; the
@@ -53,14 +67,19 @@ public sealed partial class MainWindow : Window
         // cannot block M2 (window visible <400 ms).
         if (this.Content is FrameworkElement root)
             ThemeService.Root = root;
-        _placementTimer = DispatcherQueue.CreateTimer();
-        _activityTimer = DispatcherQueue.CreateTimer();
+        ThemeService.TitleBar = AppWindow.TitleBar;
+        using (PerfCounters.Current.BeginUiOperation("window timers setup"))
+        {
+            _placementTimer = DispatcherQueue.CreateTimer();
+            _activityTimer = DispatcherQueue.CreateTimer();
+        }
 
-        AppServices.Activity.Changed += Activity_Changed;
-        _activitySubscribed = true;
-        UpdateTitleBarInset();
-
-        AppWindow.Changed += AppWindow_Changed;
+        using (PerfCounters.Current.BeginUiOperation("window subscriptions setup"))
+        {
+            AppServices.Activity.Changed += Activity_Changed;
+            _activitySubscribed = true;
+            AppWindow.Changed += AppWindow_Changed;
+        }
         Activated += MainWindow_Activated;
         Closed += MainWindow_Closed;
         StartupTimeline.Current.Mark(StartupTimeline.WindowSetupReady);
@@ -75,6 +94,13 @@ public sealed partial class MainWindow : Window
     /// </summary>
     internal void InitializePostVisibility()
     {
+        using (PerfCounters.Current.BeginUiOperation("post-visibility shell controls"))
+        {
+            CreateHeaderControls();
+            CreateRecentActivityButton();
+            CreateFooterMenuItems();
+        }
+
         _placementTimer.Interval = TimeSpan.FromMilliseconds(500);
         _placementTimer.IsRepeating = false;
         _placementTimer.Tick += PlacementTimer_Tick;
@@ -84,6 +110,148 @@ public sealed partial class MainWindow : Window
         _activityTimer.Tick += (_, _) => UpdateRunningElapsed();
 
         RefreshActivitySurfaces();
+    }
+
+    private void CreateFooterMenuItems()
+    {
+        var activity = CreateNavigationItem("Activity", "activity", "\uE81C");
+        _activityBadge = new InfoBadge
+        {
+            Value = 0,
+            Visibility = Visibility.Collapsed,
+        };
+        AutomationProperties.SetName(_activityBadge, "Operations failed this session");
+        activity.InfoBadge = _activityBadge;
+        RootNavigationView.FooterMenuItems.Add(activity);
+        RootNavigationView.FooterMenuItems.Add(CreateNavigationItem("Settings", "settings", "\uE713"));
+        RootNavigationView.FooterMenuItems.Add(CreateNavigationItem("Diagnostics", "diagnostics", "\uE9D9"));
+    }
+
+    private static NavigationViewItem CreateNavigationItem(string title, string tag, string glyph) =>
+        new()
+        {
+            Content = title,
+            Tag = tag,
+            Icon = new FontIcon { Glyph = glyph },
+        };
+
+    private void CreateHeaderControls()
+    {
+        var left = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(16, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        left.Children.Add(new TextBlock
+        {
+            Text = "Project console",
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        var themeButton = new Button
+        {
+            CornerRadius = new CornerRadius(8),
+            Content = new FontIcon { Glyph = "\uE706", FontSize = 14 },
+        };
+        themeButton.Click += ThemeButton_Click;
+        AutomationProperties.SetName(themeButton, "Cycle app theme");
+        ToolTipService.SetToolTip(themeButton, "Theme - click to cycle System / Light / Dark");
+        left.Children.Add(themeButton);
+        AppHeader.Children.Add(left);
+
+        _runningStrip = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 16, 0),
+            MaxWidth = 440,
+            ColumnSpacing = 8,
+            Visibility = Visibility.Collapsed,
+        };
+        for (var column = 0; column < 4; column++)
+        {
+            _runningStrip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        }
+
+        _runningGlyph = new FontIcon
+        {
+            Glyph = "\uE895",
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _runningStrip.Children.Add(_runningGlyph);
+
+        _runningText = new TextBlock
+        {
+            MaxWidth = 260,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(_runningText, 1);
+        _runningStrip.Children.Add(_runningText);
+
+        _runningElapsed = new TextBlock
+        {
+            FontSize = 12,
+            FontFamily = new FontFamily("Consolas"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(_runningElapsed, 2);
+        _runningStrip.Children.Add(_runningElapsed);
+
+        var stopButton = new Button
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 4, 8, 4),
+            Content = new FontIcon { Glyph = "\uE71A", FontSize = 11 },
+        };
+        stopButton.Click += RunningStopButton_Click;
+        AutomationProperties.SetName(stopButton, "Stop the running operation");
+        ToolTipService.SetToolTip(stopButton, "Stop the running operation");
+        Grid.SetColumn(stopButton, 3);
+        _runningStrip.Children.Add(stopButton);
+        AppHeader.Children.Add(_runningStrip);
+    }
+
+    private void CreateRecentActivityButton()
+    {
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+        };
+        content.Children.Add(new FontIcon { Glyph = "\uE81C", FontSize = 14 });
+
+        var details = new StackPanel { Spacing = 0 };
+        details.Children.Add(new TextBlock { Text = "Recent activity" });
+        _recentSummary = new TextBlock
+        {
+            Text = "No runs yet",
+            FontSize = 11,
+            Opacity = 0.72,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        details.Children.Add(_recentSummary);
+        content.Children.Add(details);
+
+        _recentButton = new Button
+        {
+            Content = content,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(8, 4, 8, 8),
+            Padding = new Thickness(8, 6, 8, 6),
+            CornerRadius = new CornerRadius(8),
+        };
+        _recentButton.Click += RecentButton_Click;
+        AutomationProperties.SetName(_recentButton, "Recent activity");
+        ToolTipService.SetToolTip(_recentButton, "The last ten runs");
+        RootNavigationView.PaneFooter = _recentButton;
     }
 
     /// <summary>Brings this window forward; a second launch redirects here.</summary>
@@ -358,53 +526,71 @@ public sealed partial class MainWindow : Window
 
     private void RefreshActivitySurfaces()
     {
+        using var operation = PerfCounters.Current.BeginUiOperation("refresh activity surfaces");
         var running = AppServices.Activity.Running;
 
-        if (running is null)
+        if (_runningStrip is not null && _runningElapsed is not null && _runningGlyph is not null && _runningText is not null)
         {
-            RunningStrip.Visibility = Visibility.Collapsed;
-            RunningElapsed.Text = string.Empty;
-            _activityTimer.Stop();
-        }
-        else
-        {
-            RunningStrip.Visibility = Visibility.Visible;
-            RunningGlyph.Glyph = running.Kind switch
+            if (running is null)
             {
-                Models.OperationKind.Run => "\uE768",
-                Models.OperationKind.Publish => "\uE7B8",
-                Models.OperationKind.Test => "\uE9D9",
-                _ => "\uE756",
-            };
-            RunningText.Text = $"{running.KindLabel.ToLowerInvariant()} {running.ProjectName}";
-            UpdateRunningElapsed();
+                _runningStrip.Visibility = Visibility.Collapsed;
+                _runningElapsed.Text = string.Empty;
+                _activityTimer.Stop();
+            }
+            else
+            {
+                _runningStrip.Visibility = Visibility.Visible;
+                _runningGlyph.Glyph = running.Kind switch
+                {
+                    Models.OperationKind.Run => "\uE768",
+                    Models.OperationKind.Publish => "\uE7B8",
+                    Models.OperationKind.Test => "\uE9D9",
+                    _ => "\uE756",
+                };
+                _runningText.Text = $"{running.KindLabel.ToLowerInvariant()} {running.ProjectName}";
+                UpdateRunningElapsed();
 
-            if (!_activityTimer.IsRunning)
-            {
-                _activityTimer.Start();
+                if (!_activityTimer.IsRunning)
+                {
+                    _activityTimer.Start();
+                }
             }
         }
 
         var failures = AppServices.Activity.FailureCount;
-        ActivityBadge.Value = failures;
-        ActivityBadge.Visibility = failures > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_activityBadge is not null)
+        {
+            _activityBadge.Value = failures;
+            _activityBadge.Visibility = failures > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         var latest = AppServices.Activity.Operations.FirstOrDefault();
-        RecentSummary.Text = latest is null
+        if (_recentSummary is not null)
+        {
+            _recentSummary.Text = latest is null
             ? "No runs yet"
             : $"{latest.Title} · {latest.StatusLabel}";
+        }
     }
 
     private void UpdateRunningElapsed()
     {
+        using var operation = PerfCounters.Current.BeginUiOperation("update running duration");
         var running = AppServices.Activity.Running;
         if (running?.StartedAt is not { } started)
         {
-            RunningElapsed.Text = string.Empty;
+            if (_runningElapsed is not null)
+            {
+                _runningElapsed.Text = string.Empty;
+            }
+
             return;
         }
 
-        RunningElapsed.Text = PerfCounters.FormatDuration(AppServices.Activity.Time.GetUtcNow() - started);
+        if (_runningElapsed is not null)
+        {
+            _runningElapsed.Text = PerfCounters.FormatDuration(AppServices.Activity.Time.GetUtcNow() - started);
+        }
     }
 
     private void RunningStopButton_Click(object sender, RoutedEventArgs e)
@@ -415,41 +601,48 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void RecentButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recentButton is null)
+        {
+            return;
+        }
+
+        if (_recentFlyout is null)
+        {
+            using (PerfCounters.Current.BeginUiOperation("recent activity flyout creation"))
+            {
+                _recentActivityContent = new RecentActivityFlyout();
+                _recentActivityContent.OpenActivityRequested += OpenActivityButton_Click;
+                _recentFlyout = new Flyout
+                {
+                    Placement = FlyoutPlacementMode.Right,
+                    Content = _recentActivityContent,
+                };
+                _recentFlyout.Opened += RecentFlyout_Opened;
+                _recentButton.Flyout = _recentFlyout;
+            }
+        }
+
+        _recentFlyout.ShowAt(_recentButton);
+    }
+
     private void RecentFlyout_Opened(object? sender, object e)
     {
+        using var operation = PerfCounters.Current.BeginUiOperation("load recent activity flyout");
         var viewModel = new ActivityViewModel(AppServices.Activity);
         viewModel.Load();
-
-        var rows = viewModel.Rows.Take(10).ToList();
-        RecentList.ItemsSource = rows;
-        RecentList.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        RecentEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _recentActivityContent?.Load(viewModel.Rows.Take(10).ToList());
     }
 
-    private void OpenActivityButton_Click(object sender, RoutedEventArgs e)
+    private void OpenActivityButton_Click(object? sender, EventArgs e)
     {
-        RecentFlyout.Hide();
+        _recentFlyout?.Hide();
         Navigate(Routes.Activity);
-    }
-
-    /// <summary>Keeps the running strip clear of the caption buttons at any scale.</summary>
-    private void UpdateTitleBarInset()
-    {
-        try
-        {
-            var inset = AppWindow.TitleBar.RightInset;
-            RunningStrip.Margin = new Thickness(0, 0, Math.Max(140, inset + 12), 0);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
-        {
-            // The default margin is still clear of the buttons on a standard title bar.
-        }
     }
 
     private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        UpdateTitleBarInset();
-
         if (!_placementRestored || (!args.DidPositionChange && !args.DidSizeChange))
         {
             return;
@@ -482,6 +675,8 @@ public sealed partial class MainWindow : Window
         {
             SavePlacement();
         }
+
+        PerfCounters.Current.LogUiResponsivenessSummary();
     }
 
     private void SavePlacement()
@@ -523,6 +718,7 @@ public sealed partial class MainWindow : Window
 
     private void ThemeButton_Click(object sender, RoutedEventArgs e)
     {
+        using var operation = PerfCounters.Current.BeginUiOperation("apply theme");
         var next = SettingsService.Current.Theme switch
         {
             AppTheme.System => AppTheme.Light,

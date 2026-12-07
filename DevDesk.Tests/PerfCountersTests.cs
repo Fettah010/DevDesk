@@ -122,6 +122,10 @@ public class PerfCountersTests
         clock.Advance(TimeSpan.FromMilliseconds(25));
         heartbeat.Sample();
         Assert.Equal(TimeSpan.FromMilliseconds(65), counters.MaxUiDispatchDelay);
+        Assert.Equal(3, counters.UiDispatchSamples);
+        Assert.Equal(2, counters.UiDispatchLateSamples);
+        Assert.Equal(1, counters.UiDispatchOverBudgetSamples);
+        Assert.Equal(TimeSpan.FromMilliseconds(5), counters.LastUiDispatchDelay);
     }
 
     [Fact]
@@ -179,7 +183,8 @@ public class PerfCountersTests
         Assert.Equal(PerfTone.Muted, updateCheck.Tone); // no local budget to compare against
 
         Assert.Equal("4 ms", Row(viewModel, "Last settings write").ValueText);
-        Assert.Equal("—", Row(viewModel, "Max UI dispatch delay").ValueText);
+        Assert.Equal("—", Row(viewModel, "Longest UI operation").ValueText);
+        Assert.Equal("—", Row(viewModel, "Max heartbeat lateness").ValueText);
 
         var memory = Row(viewModel, "Working set");
         Assert.NotEqual("—", memory.ValueText);
@@ -200,9 +205,9 @@ public class PerfCountersTests
         Assert.Equal("2.00 s · 8 repos", slow.ValueText);
         Assert.Equal(PerfTone.Over, slow.Tone);
         Assert.Contains("scans 2", viewModel.PerformanceCountersText, StringComparison.Ordinal);
-        var uiDelay = Row(viewModel, "Max UI dispatch delay");
-        Assert.Equal("65 ms", uiDelay.ValueText);
-        Assert.Equal(PerfTone.Over, uiDelay.Tone);
+        var uiDelay = Row(viewModel, "Max heartbeat lateness");
+        Assert.Equal("65 ms · 1 >50 ms / 1 samples", uiDelay.ValueText);
+        Assert.Equal(PerfTone.Muted, uiDelay.Tone);
     }
 
     [Fact]
@@ -271,13 +276,16 @@ public class PerfCountersTests
         Assert.Equal(TimeSpan.FromMilliseconds(65), counters.MaxUiDispatchDelay);
         Assert.Equal("dashboard card layout", counters.MaxUiDispatchDelayDuring);
         Assert.Equal(TimeSpan.FromMilliseconds(70), counters.MaxUiDispatchDelayOperationElapsed);
+        Assert.Equal(TimeSpan.FromMilliseconds(70), counters.MaxUiOperationElapsed);
+        Assert.Equal("dashboard card layout", counters.MaxUiOperationName);
+        Assert.Equal(1, counters.OverBudgetUiOperations);
 
         // Taking the record resets it, so the next delay cannot borrow this name.
         Assert.Null(counters.TakeLongestUiOperationSinceLastSample());
     }
 
     [Fact]
-    public void PerfCounters_UiOperation_NestedPrefersInnermostScope()
+    public void PerfCounters_UiOperation_TracksLongestScopeIncludingNestedTime()
     {
         var clock = new ManualTimeProvider();
         var counters = new PerfCounters(clock);
@@ -294,8 +302,10 @@ public class PerfCountersTests
         var operation = counters.TakeLongestUiOperationSinceLastSample();
 
         Assert.NotNull(operation);
-        Assert.Equal("dashboard xaml initialize", operation!.Value.Name);
-        Assert.Equal(TimeSpan.FromMilliseconds(60), operation.Value.Elapsed);
+        Assert.Equal("dashboard page load", operation!.Value.Name);
+        Assert.Equal(TimeSpan.FromMilliseconds(70), operation.Value.Elapsed);
+        Assert.Equal("dashboard page load", counters.MaxUiOperationName);
+        Assert.Equal(TimeSpan.FromMilliseconds(70), counters.MaxUiOperationElapsed);
     }
 
     [Fact]
@@ -349,9 +359,13 @@ public class PerfCountersTests
 
         viewModel.Load();
 
-        var row = Row(viewModel, "Max UI dispatch delay");
-        Assert.Equal("80 ms · during dashboard xaml initialize (70 ms)", row.ValueText);
-        Assert.Equal(PerfTone.Over, row.Tone);
+        var operationRow = Row(viewModel, "Longest UI operation");
+        Assert.Equal("70 ms · dashboard xaml initialize", operationRow.ValueText);
+        Assert.Equal(PerfTone.Over, operationRow.Tone);
+
+        var heartbeatRow = Row(viewModel, "Max heartbeat lateness");
+        Assert.Equal("80 ms · nearest operation dashboard xaml initialize (70 ms)", heartbeatRow.ValueText);
+        Assert.Equal(PerfTone.Muted, heartbeatRow.Tone);
     }
 
     /// <summary>A clock whose timestamp only moves when the test says so.</summary>

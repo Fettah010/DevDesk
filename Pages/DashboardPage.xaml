@@ -17,7 +17,9 @@
         </Style>
 
         <DataTemplate x:Key="ProjectCardTemplate" x:DataType="vm:ProjectCardItem">
-            <Border Style="{StaticResource DevCardStyle}">
+            <Border
+                Style="{StaticResource DevCardStyle}"
+                AutomationProperties.Name="{x:Bind Name}">
                 <StackPanel Padding="16" Spacing="10">
 
                     <!-- Header: icon chip + name/workspace + path + version pill. -->

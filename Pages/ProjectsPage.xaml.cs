@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,7 +16,7 @@ using DevDesk.Services;
 
 namespace DevDesk.Pages;
 
-public sealed partial class ProjectsPage : Page
+public sealed partial class ProjectsPage : Page, INotifyPropertyChanged
 {
     private readonly GitService _git = new();
     private readonly BuildService _builds = AppServices.Builds;
@@ -39,9 +40,28 @@ public sealed partial class ProjectsPage : Page
     private IReadOnlyList<ProjectModel> _allProjects = Array.Empty<ProjectModel>();
     private bool _hasRootDiagnostics;
     private bool _initializingProjectList = true;
+    private bool _projectListStarted;
     private bool _catalogSubscribed;
     private CatalogSnapshot? _pendingCatalogSnapshot;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _catalogUpdateTimer;
+    private bool _isDetailsPaneLoaded;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public bool IsDetailsPaneLoaded
+    {
+        get => _isDetailsPaneLoaded;
+        private set
+        {
+            if (_isDetailsPaneLoaded == value)
+            {
+                return;
+            }
+
+            _isDetailsPaneLoaded = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDetailsPaneLoaded)));
+        }
+    }
 
     public ProjectsPage()
     {
@@ -68,14 +88,31 @@ public sealed partial class ProjectsPage : Page
             Unloaded += ProjectsPage_Unloaded;
         }
 
-        // Card container creation is the expensive half of the first frame (a
-        // cached snapshot of six projects costs tens of milliseconds on its own).
-        // Running it in the next dispatcher pass keeps page construction a single
-        // short stretch of UI-thread work instead of stacking the two (M6).
-        if (!DispatcherQueue.TryEnqueue(LoadProjectList))
+        // The large detail editor tree is deferred so its XAML construction does
+        // not stack on the synchronous Frame.Navigate path.
+        void InitializeDeferredContent()
         {
-            LoadProjectList();
+            using (PerfCounters.Current.BeginUiOperation("projects detail pane initialize"))
+            {
+                IsDetailsPaneLoaded = true;
+            }
         }
+
+        if (!DispatcherQueue.TryEnqueue(InitializeDeferredContent))
+        {
+            InitializeDeferredContent();
+        }
+    }
+
+    private void DetailsPane_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (_projectListStarted)
+        {
+            return;
+        }
+
+        _projectListStarted = true;
+        LoadProjectList();
     }
 
     private void LoadProjectList()
@@ -104,6 +141,7 @@ public sealed partial class ProjectsPage : Page
         }
         catch (Exception ex)
         {
+            LoggingService.Log.Error(ex, "Loading projects page data failed");
             ShowError("Could not read the project list", ex.Message);
         }
     }
@@ -694,7 +732,7 @@ public sealed partial class ProjectsPage : Page
         OperationMessage.Text = "Reading Git details…";
         SetOperationButtonsEnabled(false);
 
-        if (project.StatusText == "Not a git repository")
+        if (!PathHygiene.IsRepositoryRoot(project.Path))
         {
             ChangesEmpty.Text = "Git changes are unavailable for this folder.";
             CommitsEmpty.Text = "Git history is unavailable for this folder.";
@@ -1539,6 +1577,12 @@ public sealed partial class ProjectsPage : Page
 
     private void ShowError(string title, string message)
     {
+        if (PageInfoBar is null)
+        {
+            ProjectCatalogStateText.Text = $"{title}: {message}";
+            return;
+        }
+
         PageInfoBar.Severity = InfoBarSeverity.Error;
         PageInfoBar.Title = title;
         PageInfoBar.Message = message;

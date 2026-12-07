@@ -22,7 +22,7 @@ $ErrorActionPreference = "Stop"
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if ([string]::IsNullOrWhiteSpace($Exe)) {
-    $Exe = Join-Path $ProjectRoot "bin\x64\Debug\net10.0-windows10.0.19041.0\DevDesk.exe"
+    $Exe = Join-Path $ProjectRoot "bin\x64\Debug\net11.0-windows10.0.19041.0\DevDesk.exe"
 }
 if (-not (Test-Path $Exe)) {
     throw "DevDesk.exe not found at $Exe. Build it first: dotnet build DevDesk.csproj -p:Platform=x64"

@@ -32,7 +32,7 @@ $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
     /p:EnableMsixTooling=true
 if ($LASTEXITCODE -ne 0) { throw "publish failed" }
 
-$publishDir = Join-Path $ProjectRoot "bin\Release\net10.0-windows10.0.19041.0\$Runtime\publish"
+$publishDir = Join-Path $ProjectRoot "bin\Release\net11.0-windows10.0.19041.0\$Runtime\publish"
 
 & vpk pack -u $AppId -v 1.0.0 -p $publishDir `
     -o (Join-Path $ProjectRoot "Releases") `

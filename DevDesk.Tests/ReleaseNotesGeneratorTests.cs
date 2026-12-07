@@ -9,7 +9,7 @@ public class ReleaseNotesGeneratorTests
     public void Generate_GroupsKnownConventionalCommitTypesInStableOrder()
     {
         var notes = ReleaseNotesGenerator.Generate(
-        [
+        (ReleaseNoteCommit[])[
             new("misc update", "abcdef0123456789"),
             new("chore: update dependencies", "1234567890abcdef"),
             new("docs: explain release flow", "234567890abcdef1"),
@@ -33,7 +33,7 @@ public class ReleaseNotesGeneratorTests
     public void Generate_NormalizesMultilineSubjectsAndEscapesMarkdown()
     {
         var notes = ReleaseNotesGenerator.Generate(
-        [
+        (ReleaseNoteCommit[])[
             new("feat: add [release]\r\n\npreview *safely*", "abcdef0123456789")
         ]);
 
@@ -45,7 +45,7 @@ public class ReleaseNotesGeneratorTests
     public void Generate_AddsOnlyValidatedGitHubPullRequestLinks()
     {
         var notes = ReleaseNotesGenerator.Generate(
-        [
+        (ReleaseNoteCommit[])[
             new("fix: safe link", "abcdef0123456789", "https://github.com/Fettah010/DevDesk/pull/42"),
             new("fix: wrong host", "bcdef0123456789a", "https://github.com.evil.example/Fettah010/DevDesk/pull/9"),
             new("fix: wrong scheme", "cdef0123456789ab", "http://github.com/Fettah010/DevDesk/pull/7"),
@@ -65,7 +65,7 @@ public class ReleaseNotesGeneratorTests
     public void Generate_ReturnsEmptyForNoUsableCommits()
     {
         var notes = ReleaseNotesGenerator.Generate(
-        [
+        (ReleaseNoteCommit[])[
             new("", "abcdef0123456789"),
             new(" \r\n ", "bcdef0123456789a")
         ]);

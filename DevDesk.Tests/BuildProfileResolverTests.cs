@@ -92,7 +92,7 @@ public class BuildProfileResolverTests
     public void Resolve_APlainProjectDoesNotInventAPlatform()
     {
         using var project = new TempProject();
-        project.AddProject("Console", outputType: "Exe", windowsAppSdk: false, targetFramework: "net10.0");
+        project.AddProject("Console", outputType: "Exe", windowsAppSdk: false, targetFramework: "net11.0");
 
         var resolution = BuildProfileResolver.Resolve(project.Root, new BuildSettings());
 

@@ -36,7 +36,7 @@ internal sealed class TempProject : IDisposable
     public string AddProject(
         string name = "App",
         string outputType = "WinExe",
-        string targetFramework = "net10.0-windows10.0.19041.0",
+        string targetFramework = "net11.0-windows10.0.19041.0",
         string? platforms = null,
         bool windowsAppSdk = true,
         string? assemblyName = null)
@@ -60,7 +60,7 @@ internal sealed class TempProject : IDisposable
         string assemblyName = "App",
         string configuration = "Debug",
         string platform = "x64",
-        string targetFramework = "net10.0-windows10.0.19041.0")
+        string targetFramework = "net11.0-windows10.0.19041.0")
     {
         var folder = Path.Combine(Root, "bin", platform, configuration, targetFramework);
         Directory.CreateDirectory(folder);

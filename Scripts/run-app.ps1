@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$Exe = Join-Path $ProjectRoot "bin\x64\Debug\net10.0-windows10.0.19041.0\DevDesk.exe"
+$Exe = Join-Path $ProjectRoot "bin\x64\Debug\net11.0-windows10.0.19041.0\DevDesk.exe"
 
 if (-not $NoBuild) {
     Write-Host "==> Building DevDesk (Debug/x64)..." -ForegroundColor Cyan

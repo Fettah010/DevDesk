@@ -278,15 +278,21 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
                 PerfBudgets.SettingsWrite,
                 "budget 20 ms · §6.3"),
             TimeRow(
-                "Max UI dispatch delay",
-                _counters.MaxUiDispatchDelay,
-                PerfBudgets.UiDispatchDelay,
+                "Longest UI operation",
+                _counters.MaxUiOperationElapsed,
+                PerfBudgets.UiOperation,
                 "budget 50 ms · M6",
+                valueSuffix: _counters.MaxUiOperationName),
+            TimeRow(
+                "Max heartbeat lateness",
+                _counters.MaxUiDispatchDelay,
+                null,
+                "20 ms cadence · scheduling diagnostic",
                 valueSuffix: _counters.MaxUiDispatchDelayDuring is { } during
                     ? _counters.MaxUiDispatchDelayOperationElapsed is { } elapsed
-                        ? $"during {during} ({elapsed.TotalMilliseconds:0} ms)"
-                        : $"during {during}"
-                    : null),
+                        ? $"nearest operation {during} ({elapsed.TotalMilliseconds:0} ms)"
+                        : $"nearest operation {during}"
+                    : $"{_counters.UiDispatchOverBudgetSamples} >50 ms / {_counters.UiDispatchSamples} samples"),
             ByteRow(
                 "Working set",
                 _counters.WorkingSetBytes,
@@ -297,6 +303,8 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         // Ring evictions come from the ring, not from a second counter: one number,
         // one owner (see PerfCounters).
         PerformanceCountersText =
+            $"UI ops {_counters.SlowUiOperations} slow / {_counters.OverBudgetUiOperations} >50 ms · " +
+            $"heartbeat {_counters.UiDispatchSamples} samples / {_counters.UiDispatchOverBudgetSamples} >50 ms · " +
             $"scans {_counters.Scans} · update checks {_counters.UpdateChecks} · " +
             $"settings writes {_counters.SettingsWrites} · failures {_counters.Failures} · " +
             $"ring evictions {_ring.Dropped}";

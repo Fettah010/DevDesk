@@ -44,7 +44,7 @@ public class ReleaseWorkflowMonitorTests
         Assert.Equal(4, reader.Requests);
         Assert.All(reader.ForceRefreshValues, Assert.True);
         Assert.Equal(
-            [
+            (ReleaseWorkflowMonitorState[])[
                 ReleaseWorkflowMonitorState.AwaitingRun,
                 ReleaseWorkflowMonitorState.Queued,
                 ReleaseWorkflowMonitorState.Running,
@@ -168,7 +168,7 @@ public class ReleaseWorkflowMonitorTests
     public async Task MonitorAsync_DoesNotTreatStaleCachedWorkflowDataAsCurrent()
     {
         var reader = new FakeReader(new GitHubDataResult<GitHubWorkflowRuns>(
-            new GitHubWorkflowRuns([Run(15, "completed", "success")]),
+            new GitHubWorkflowRuns((GitHubWorkflowRun[])[Run(15, "completed", "success")]),
             GitHubErrorKind.None,
             "network unavailable",
             true,

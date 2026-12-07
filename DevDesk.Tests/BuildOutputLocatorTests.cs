@@ -97,7 +97,7 @@ public class BuildOutputLocatorTests
     {
         using var project = new TempProject();
         var csproj = project.AddProject("App");
-        var folder = Path.Combine(project.Root, "bin", "Debug", "net10.0-windows10.0.19041.0");
+        var folder = Path.Combine(project.Root, "bin", "Debug", "net11.0-windows10.0.19041.0");
         Directory.CreateDirectory(folder);
         var exe = Path.Combine(folder, "App.exe");
         File.WriteAllText(exe, "not a real executable");

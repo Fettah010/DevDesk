@@ -21,7 +21,7 @@ $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root      = Split-Path -Parent $scriptDir   # DevDesk project root
-$exe       = Join-Path $root "bin\x64\Debug\net10.0-windows10.0.19041.0\DevDesk.exe"
+$exe       = Join-Path $root "bin\x64\Debug\net11.0-windows10.0.19041.0\DevDesk.exe"
 $stamp     = Join-Path $root "obj\x64\Debug\launch.stamp"
 $stampExit = Join-Path $root "obj\x64\Debug\launch-exit.code"
 $buildLog  = Join-Path $root "obj\x64\Debug\launch-build.log"

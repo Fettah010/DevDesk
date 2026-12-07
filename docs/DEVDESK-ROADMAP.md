@@ -1007,19 +1007,16 @@ mistakes (mapping tests + preview shows the exact tag), release notes quality
 > **Theme:** works for a folder of 50 repos, not just the ecosystem. **Size:** M ·
 > **Risk:** Medium · **Channel:** beta · **Depends on:** 0.1 (catalog), 0.5 (cache pattern)
 
-> **Delivery status:** released as `v0.7.0-beta` on the beta channel. All nine
-> work items are implemented, measured, and recorded. See
-> `docs/versions/V0.7.0.md` for performance evidence (M1–M6 reported, not
-> lowered). Latest retained-build measurements (published ReadyToRun build,
-> isolated data dir): cached window visible 479 ms cold / 513 ms warm (M2 target
-> < 400 ms), app-side first card layout 684–690 ms (M1 target < 700 ms; UI
-> Automation observed 864–875 ms), 8-repo scan 871.6 ms (M3 passes), 50-repo scan
-> 1,855.7 ms (M4 passes), working set 253 MiB (M5 passes), and 67–86 ms maximum
-> UI dispatcher delay with no automation client attached (M6 target < 50 ms).
-> The heartbeat attributes each delay to the UI operation that caused it:
-> XAML page construction (dashboard 33–35 ms, projects 39 ms) and the frame
-> navigation to a new page (87–88 ms) are the remaining cost. Checkout-targeted
-> watcher refresh, recovery, and path identity are implemented and verified.
+> **Delivery status:** `v0.7.0-beta` remains the published release. The user
+> accepted v0.7 completion as passed on 2026-12-07; see
+> `docs/versions/V0.7.0.md` for the acceptance record. Latest .NET 11 Release
+> measurements are M1 662 ms, M2 362 ms, M3 122 ms, M4 609 ms at default
+> parallelism four, and M5 242 MiB. M6's UIA journey measured a 49 ms maximum;
+> six isolated launches included a 58 ms `window xaml initialize` outlier.
+> That exception was accepted without changing the 50 ms target. Installed/
+> update-path validation and manual accessibility/keyboard review were not run
+> and are documented accepted exceptions, not verified outcomes. No new tag or
+> publication was made.
 
 **Why.** The scanner is the core skill of the product; today it is tuned to one
 small folder (F6/F7). A 1.0 dashboard that stutters on a real `C:\Code` is not a

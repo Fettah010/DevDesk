@@ -48,7 +48,7 @@ public class ReleaseVersionApplyServiceTests
         Assert.Equal("powershell.exe", request.FileName);
         Assert.Equal(sandbox.ToolingDirectory, request.WorkingDirectory);
         Assert.Equal(
-            [
+            (string[])[
                 "-NoProfile",
                 "-NonInteractive",
                 "-ExecutionPolicy",
