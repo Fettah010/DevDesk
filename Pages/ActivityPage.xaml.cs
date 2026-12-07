@@ -37,6 +37,7 @@ public sealed partial class ActivityPage : Page
 
         // Navigation keeps no page cache, so take a fresh snapshot every entry.
         ViewModel.Load();
+        ClearFinishedButton.IsEnabled = _center.FinishedCount > 0;
     }
 
     private void ActivityPage_Unloaded(object sender, RoutedEventArgs e)
@@ -49,7 +50,20 @@ public sealed partial class ActivityPage : Page
     }
 
     private void Center_Changed(object? sender, EventArgs e) =>
-        DispatcherQueue.TryEnqueue(ViewModel.Load);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ViewModel.Load();
+            ClearFinishedButton.IsEnabled = _center.FinishedCount > 0;
+        });
+
+    private void ClearFinishedButton_Click(object sender, RoutedEventArgs e)
+    {
+        var removed = _center.ClearFinished();
+        PageInfoBar.Severity = InfoBarSeverity.Success;
+        PageInfoBar.Title = "Finished entries cleared";
+        PageInfoBar.Message = $"{removed} session result(s) removed. Saved run history is retained.";
+        PageInfoBar.IsOpen = true;
+    }
 
     private void StopButton_Click(object sender, RoutedEventArgs e)
     {

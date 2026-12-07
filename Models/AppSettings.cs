@@ -46,6 +46,8 @@ public sealed class FeatureSettings
     public bool BackgroundHealthCheck { get; set; }
 
     public bool MinimizeToTray { get; set; }
+
+    public int HealthCheckIntervalMinutes { get; set; } = 15;
 }
 
 /// <summary>

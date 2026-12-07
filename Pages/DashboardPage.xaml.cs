@@ -169,41 +169,41 @@ public sealed partial class DashboardPage : Page
         }
 
         var project = card.Model;
+        AppServices.CommandSelection.Select(project);
         if (ProjectsGrid.ContainerFromItem(card) is not FrameworkElement anchor)
         {
             return;
         }
 
-        var explorer = new MenuFlyoutItem { Text = "Open in Explorer", Icon = new FontIcon { Glyph = "\uE838" } };
-        explorer.Click += (_, _) =>
+        var menu = ProjectCommandMenu.Create(project, (id, selected, parameter) =>
         {
-            if (ProjectOpenActions.OpenInExplorer(project.Path))
+            if (App.MainWindowInstance is { } window)
             {
-                _ = AppServices.Organization.MarkOpened(project.Path);
+                _ = window.ExecuteCommandFromUiAsync(id, selected, parameter);
             }
-        };
-
-        var vs = new MenuFlyoutItem { Text = "Open in Visual Studio", Icon = new FontIcon { Glyph = "\uE756" } };
-        var solution = ProjectOpenActions.FindSolutionOrProject(project.Path);
-        if (solution is null)
-        {
-            vs.Text = "No solution to open";
-            vs.IsEnabled = false;
-        }
-        else
-        {
-            vs.Click += (_, _) =>
-            {
-                if (ProjectOpenActions.OpenWithDefaultApp(solution))
-                {
-                    _ = AppServices.Organization.MarkOpened(project.Path);
-                }
-            };
-        }
-
-        var menu = new MenuFlyout();
-        menu.Items.Add(explorer);
-        menu.Items.Add(vs);
+        });
         menu.ShowAt(anchor);
+    }
+
+    private void ProjectsGrid_ContainerContentChanging(
+        ListViewBase sender,
+        ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue)
+        {
+            args.ItemContainer.ContextFlyout = null;
+            return;
+        }
+
+        if (args.Item is ProjectCardItem card)
+        {
+            args.ItemContainer.ContextFlyout = ProjectCommandMenu.Create(card.Model, (id, project, parameter) =>
+            {
+                if (App.MainWindowInstance is { } window)
+                {
+                    _ = window.ExecuteCommandFromUiAsync(id, project, parameter);
+                }
+            });
+        }
     }
 }

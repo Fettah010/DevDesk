@@ -44,6 +44,7 @@ $Destinations = @("Dashboard", "Projects", "Templates", "GitHub", "DevDesk", "Se
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
 
 $process = Start-Process -FilePath $Exe -PassThru
 $failures = New-Object System.Collections.Generic.List[string]
@@ -68,6 +69,27 @@ try {
     }
 
     Start-Sleep -Milliseconds $SettleMs
+
+    $window.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait("^k")
+    $paletteCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NameProperty, "Command Palette Search")
+    $paletteBox = $null
+    $paletteDeadline = (Get-Date).AddSeconds(5)
+    while ($null -eq $paletteBox -and (Get-Date) -lt $paletteDeadline) {
+        Start-Sleep -Milliseconds 100
+        $paletteBox = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $paletteCondition)
+    }
+    if ($null -eq $paletteBox) {
+        $failures.Add("Ctrl+K did not open the command palette.")
+    }
+    else {
+        [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+        Start-Sleep -Milliseconds 150
+        if ($null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $paletteCondition)) {
+            $failures.Add("Escape did not dismiss the command palette.")
+        }
+    }
 
     $itemCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,

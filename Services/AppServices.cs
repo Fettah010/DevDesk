@@ -22,12 +22,22 @@ public static class AppServices
     private static GitHubService? _github;
     private static ProjectOrganizationStore? _organization;
     private static ProjectRootWatcher? _rootWatcher;
+    private static CommandRegistry? _commands;
+    private static CommandSelectionState? _commandSelection;
+    private static BackgroundHealthMonitor? _healthMonitor;
+    private static ProjectCatalog? _availabilityCatalog;
 
     public static ProjectCatalog Catalog => _catalog ??= CreateCatalog();
 
     public static SettingsService Settings => _settings ??= SettingsService.Current;
 
     public static ProjectOrganizationStore Organization => _organization ??= CreateOrganizationStore();
+
+    public static CommandRegistry Commands => _commands ??= CommandRegistry.CreateDefault();
+
+    public static CommandSelectionState CommandSelection => _commandSelection ??= new CommandSelectionState();
+
+    public static BackgroundHealthMonitor HealthMonitor => _healthMonitor ??= CreateHealthMonitor();
 
     public static UpdateService Updates => UpdateService.Current;
 
@@ -59,6 +69,16 @@ public static class AppServices
         }
 
         _catalog = catalog ?? _catalog ?? CreateCatalog();
+        if (!ReferenceEquals(_availabilityCatalog, _catalog))
+        {
+            if (_availabilityCatalog is not null)
+            {
+                _availabilityCatalog.Changed -= AvailabilityCatalog_Changed;
+            }
+
+            _availabilityCatalog = _catalog;
+            _availabilityCatalog.Changed += AvailabilityCatalog_Changed;
+        }
         if (_catalog.Snapshot.Freshness == CatalogFreshness.Cached)
         {
             StartupTimeline.Current.Mark(StartupTimeline.FirstSnapshot);
@@ -67,9 +87,16 @@ public static class AppServices
 
         _templates = new TemplateService(_catalog);
         _github = null;
+        _commands ??= CommandRegistry.CreateDefault();
+        _commandSelection ??= new CommandSelectionState();
+        _healthMonitor ??= CreateHealthMonitor();
+        _healthMonitor.Configure(
+            Settings.Settings.Features.BackgroundHealthCheck,
+            Settings.Settings.Features.HealthCheckIntervalMinutes);
         _rootWatcher?.Dispose();
         _rootWatcher = new ProjectRootWatcher(_catalog);
         _rootWatcher.Reconfigure(Settings.Settings.Roots);
+        WarmProjectCommands(_catalog.Snapshot);
         StartupTimeline.Current.Mark(StartupTimeline.RootWatcherReady);
 
         // The settings file decides which release channel the updater follows
@@ -113,5 +140,30 @@ public static class AppServices
             new ScanEngine(rootsProvider: () => Settings.Settings.Roots),
             cache: new ScanCacheStore(new JsonStore(Path.Combine(dataDirectory, "scan-cache.json"))),
             cacheRoots: Settings.Settings.Roots);
+    }
+
+    private static BackgroundHealthMonitor CreateHealthMonitor()
+    {
+        var git = new GitService();
+        return new BackgroundHealthMonitor(
+            () => Catalog.Snapshot.Projects,
+            git.GetStatusAsync);
+    }
+
+    private static void AvailabilityCatalog_Changed(object? sender, CatalogSnapshot snapshot)
+    {
+        if (snapshot.Freshness == CatalogFreshness.Fresh)
+        {
+            WarmProjectCommands(snapshot);
+        }
+    }
+
+    private static void WarmProjectCommands(CatalogSnapshot snapshot)
+    {
+        ProjectCommandAvailability.Invalidate();
+        var projects = snapshot.Self is null
+            ? snapshot.Projects
+            : snapshot.Projects.Append(snapshot.Self).ToArray();
+        ProjectCommandAvailability.Warm(projects, Settings.Settings);
     }
 }

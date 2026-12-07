@@ -9,8 +9,8 @@ first before making changes.
 `C:\Code\projects` (branch, version, last commits, releases per channel,
 GitHub Actions, build/run) so the terminal is no longer needed.
 
-**Current status: v0.8.0 "Command center" in planning; `v0.7.0-beta` is the last
-published release.** See `docs\versions\V0.8.0.md` for the work order. The shell,
+**Current status: v0.8.0 "Command center" is released as `v0.8.0-beta`.** See
+`docs\versions\V0.8.0.md` for its work order and verification evidence. The shell,
 sea-blue theme (light/dark), navigation, the **ScanEngine** (git state + versions
 for every repo under any number of configured roots, with worktree identity),
 real open-in-Explorer / open-in-VS actions, window placement + single instance,
@@ -25,8 +25,7 @@ release. Since v0.7.0 it caches snapshots, watches roots, searches/sorts/pins/
 tags, and expands a repository's solutions and projects. Everything that is not
 built yet is **disabled with the version that brings it, or an empty state naming
 it** — no fake rows, no buttons that look live but only apologise. The template
-wizard (TemplateService → v0.4.0) and the v0.8.0 command centre are labelled, not
-faked. The map is
+wizard (TemplateService → v0.4.0) remains labelled, not faked. The map is
 `docs\DEVDESK-ROADMAP.md`; each version's work order and evidence log is in
 `docs\versions\`.
 

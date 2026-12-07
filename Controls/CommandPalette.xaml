@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="DevDesk.Controls.CommandPalette"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:viewModels="using:DevDesk.ViewModels"
+    mc:Ignorable="d">
+
+    <Grid
+        x:Name="Overlay"
+        Background="#99000000"
+        Tapped="Overlay_Tapped"
+        KeyDown="Overlay_KeyDown"
+        TabFocusNavigation="Cycle"
+        Visibility="Collapsed">
+        <Border
+            Width="640"
+            MaxHeight="480"
+            Padding="16"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource DevCornerRadius}">
+            <Grid RowDefinitions="Auto,*" RowSpacing="12">
+                <TextBox
+                    x:Name="QueryBox"
+                    PlaceholderText="Type a command or project name…"
+                    AutomationProperties.Name="Command Palette Search"
+                    TextChanged="QueryBox_TextChanged"
+                    KeyDown="QueryBox_KeyDown"/>
+                <ListView
+                    x:Name="ResultsList"
+                    Grid.Row="1"
+                    MaxHeight="380"
+                    IsItemClickEnabled="True"
+                    ItemClick="ResultsList_ItemClick"
+                    SelectionMode="Single">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="viewModels:CommandPaletteRow">
+                            <Grid
+                                Padding="8,7"
+                                ColumnDefinitions="Auto,*,Auto"
+                                ColumnSpacing="12">
+                                <TextBlock
+                                    Text="{x:Bind Category}"
+                                    FontSize="10"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock
+                                        Text="{x:Bind Title}"
+                                        Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                        TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock
+                                        Text="{x:Bind Subtitle}"
+                                        FontSize="11"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <TextBlock
+                                    Grid.Column="2"
+                                    Text="{x:Bind Shortcut}"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock
+                    x:Name="EmptyResultsText"
+                    Grid.Row="1"
+                    Text="No matching commands or projects."
+                    Padding="10"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Visibility="Collapsed"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

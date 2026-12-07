@@ -8,7 +8,7 @@
     mc:Ignorable="d"
     Title="DevDesk">
 
-    <Grid>
+    <Grid x:Name="WindowRoot">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -74,5 +74,14 @@
                 </Grid>
             </Frame>
         </NavigationView>
+
+        <StackPanel
+            x:Name="ToastHost"
+            Grid.RowSpan="2"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Margin="0,0,24,24"
+            Spacing="8"
+            IsHitTestVisible="True"/>
     </Grid>
 </Window>

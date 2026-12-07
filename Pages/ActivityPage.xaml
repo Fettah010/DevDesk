@@ -26,12 +26,19 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     TextWrapping="Wrap"/>
             </StackPanel>
-            <TextBlock
-                Text="{x:Bind ViewModel.CountText, Mode=OneWay}"
-                Style="{ThemeResource CaptionTextBlockStyle}"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"/>
+            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="6">
+                <TextBlock
+                    Text="{x:Bind ViewModel.CountText, Mode=OneWay}"
+                    Style="{ThemeResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    HorizontalAlignment="Right"/>
+                <Button
+                    x:Name="ClearFinishedButton"
+                    Content="Clear finished"
+                    Click="ClearFinishedButton_Click"
+                    CornerRadius="8"
+                    IsEnabled="False"/>
+            </StackPanel>
         </Grid>
 
         <InfoBar

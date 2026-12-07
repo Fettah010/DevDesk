@@ -69,6 +69,7 @@
             <ListView
                 x:Name="ProjectsList"
                 SelectionMode="Single"
+                ContainerContentChanging="ProjectsList_ContainerContentChanging"
                 SelectionChanged="ProjectsList_SelectionChanged">
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="models:ProjectModel">

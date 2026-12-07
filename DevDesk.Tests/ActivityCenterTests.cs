@@ -218,6 +218,63 @@ public class ActivityCenterTests
     }
 
     [Fact]
+    public async Task RunningAndUnacknowledgedFailureCountsTrackActivity()
+    {
+        using var sandbox = new SettingsSandbox();
+        var center = NewCenter(sandbox);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = center.Submit(Request("running", async (token, _) =>
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return OperationOutcome.Succeeded(0);
+        }));
+
+        await started.Task.WaitAsync(Wait);
+        Assert.Equal(1, center.RunningCount);
+        Assert.True(center.Cancel(running.Id));
+        await running.Completion.WaitAsync(Wait);
+        Assert.Equal(0, center.RunningCount);
+
+        var failed = center.Submit(Request("failed", (_, _) =>
+            Task.FromResult(OperationOutcome.Failed(1, "failed"))));
+        await failed.Completion.WaitAsync(Wait);
+
+        Assert.Equal(1, center.FailureCount);
+        Assert.Equal(1, center.UnacknowledgedFailureCount);
+        center.AcknowledgeFailures();
+        Assert.Equal(1, center.FailureCount);
+        Assert.Equal(0, center.UnacknowledgedFailureCount);
+    }
+
+    [Fact]
+    public async Task ClearFinished_RemovesOnlyCompletedSessionRowsAndAcknowledgesFailures()
+    {
+        using var sandbox = new SettingsSandbox();
+        var center = NewCenter(sandbox);
+        var finished = center.Submit(Request("failed", (_, _) =>
+            Task.FromResult(OperationOutcome.Failed(1, "failed"))));
+        await finished.Completion.WaitAsync(Wait);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = center.Submit(Request("running", async (token, _) =>
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return OperationOutcome.Succeeded(0);
+        }));
+        await started.Task.WaitAsync(Wait);
+
+        Assert.Equal(1, center.ClearFinished());
+
+        Assert.Null(center.Find(finished.Id));
+        Assert.Equal(OperationStatus.Running, center.Find(running.Id)!.Status);
+        Assert.Equal(1, center.FailureCount);
+        Assert.Equal(0, center.UnacknowledgedFailureCount);
+        Assert.True(center.Cancel(running.Id));
+        await running.Completion.WaitAsync(Wait);
+    }
+
+    [Fact]
     public async Task Submit_AnUnexpectedExceptionBecomesAFailedRowNotACrash()
     {
         using var sandbox = new SettingsSandbox();

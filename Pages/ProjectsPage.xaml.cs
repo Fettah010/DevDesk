@@ -232,6 +232,7 @@ public sealed partial class ProjectsPage : Page, INotifyPropertyChanged
     private void RefreshProjectProjection()
     {
         var selectedPath = Selected?.Path;
+        selectedPath ??= AppServices.CommandSelection.SelectedProject?.Path;
         var filtered = ProjectListQuery.Apply(
             _allProjects,
             FilterBox.Text,
@@ -365,6 +366,8 @@ public sealed partial class ProjectsPage : Page, INotifyPropertyChanged
         if (ProjectsList.SelectedItem is not ProjectModel p)
             return;
 
+        var requestedCommand = AppServices.CommandSelection.TakePendingCommand(p.Path);
+        AppServices.CommandSelection.Select(p);
         DetailIcon.Glyph = p.IconGlyph;
         DetailTitle.Text = p.Name;
         DetailPath.Text = p.Path;
@@ -403,6 +406,14 @@ public sealed partial class ProjectsPage : Page, INotifyPropertyChanged
         OverviewCommit.Text = p.RecentCommits.FirstOrDefault()?.Subject ?? "—";
         ApplyBuildBadge(p);
         ApplyBuildProfile(p);
+        if (requestedCommand is "project.publish")
+        {
+            DetailTabs.SelectedIndex = 4;
+        }
+        else if (requestedCommand is "project.changes" or "project.commit")
+        {
+            DetailTabs.SelectedIndex = 1;
+        }
         _ = LoadGitDetailsAsync(p);
         _targetCancellation?.Cancel();
         WorkspaceTargetsList.ItemsSource = null;
@@ -410,6 +421,29 @@ public sealed partial class ProjectsPage : Page, INotifyPropertyChanged
         if (WorkspaceTargetsToggle.IsChecked == true)
         {
             _ = LoadWorkspaceTargetsAsync(p);
+        }
+    }
+
+    private void ProjectsList_ContainerContentChanging(
+        ListViewBase sender,
+        ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue)
+        {
+            args.ItemContainer.ContextFlyout = null;
+            return;
+        }
+
+        if (args.Item is ProjectModel project)
+        {
+            args.ItemContainer.ContextFlyout = ProjectCommandMenu.Create(project, (id, selected, parameter) =>
+            {
+                AppServices.CommandSelection.Select(selected);
+                if (App.MainWindowInstance is { } window)
+                {
+                    _ = window.ExecuteCommandFromUiAsync(id, selected, parameter);
+                }
+            });
         }
     }
 
@@ -671,6 +705,11 @@ public sealed partial class ProjectsPage : Page, INotifyPropertyChanged
             ExtraArgs = existing?.ExtraArgs ?? string.Empty,
         };
         AppServices.Settings.Save();
+        ProjectCommandAvailability.Invalidate();
+        var projects = AppServices.Catalog.Snapshot;
+        ProjectCommandAvailability.Warm(
+            projects.Self is null ? projects.Projects : projects.Projects.Append(projects.Self),
+            AppServices.Settings.Settings);
 
         BuildStatusLine.Text = $"Saved build profile for {project.Name}: {profile.Summary}.";
         ApplyBuildProfile(project);

@@ -9,8 +9,8 @@ build/run/commit/tag/push and "new app from template" scaffolding. DevDesk and
 the DevTem-WinUI 3 template live together in
 **`C:\Code\projects\DevEcosystem`**; other folders there are unrelated.
 
-> **Status: v0.8.0 in progress — Command center (unreleased).** The last
-> published release is `v0.7.0-beta`; v0.8.0 expands DevDesk into an always-on
+> **Status: v0.8.0-beta — Command center.** The latest published release is
+> `v0.8.0-beta`; DevDesk now includes an always-on
 > command center with a command palette, global keyboard map, activity center
 > notifications, and system tray integration (see `docs/versions/V0.8.0.md`).
 > Everything on screen is either real or clearly labelled with the version that
@@ -26,15 +26,12 @@ the DevTem-WinUI 3 template live together in
 > **`docs/DEVDESK-ROADMAP.md`**; each version's work order lives in
 > **`docs/versions/`**.
 >
-> `v0.7.0-beta` is published; v0.7 completion was accepted as passed on
-> 2026-12-07 (see `docs/versions/V0.7.0.md` §7). Latest .NET 11 Release
-> evidence: M1 cached
-> card 662 ms, M2 visible window 362 ms, M3 eight-repo scan 122 ms, M4
-> fifty-repo scan 609 ms at default parallelism, and M5 working set 242 MiB.
-> M6's UIA maximum was 49 ms; six isolated launches included a 58 ms outlier,
-> accepted without changing the 50 ms target. Installed/update-path and manual
-> accessibility checks were not run and are documented as accepted exceptions;
-> no new tag or publication was made.
+> v0.8.0 verification: Release build had zero warnings/errors; all 648 Release
+> tests passed (the standard CI filter runs 644, excluding four v0.7 benchmarks). The UI navigation smoke
+> and desktop UI test passed; the smoke also verified Ctrl+K/Escape, one catalog
+> scan, and no ERR/FTL logs. Tray hide/restore passed an isolated native-message
+> probe. The system notification balloon's visual display was not independently
+> observed; details are in `docs/versions/V0.8.0.md`.
 
 ## Run it — no terminal (double-click)
 
@@ -61,6 +58,12 @@ dotnet run
   (title-bar brightness button or Settings → Appearance).
 - **Navigation**: Dashboard, Projects, Templates, GitHub, DevDesk, Activity, Settings,
   Diagnostics — the last page you were on is reopened next launch.
+- **Command center (v0.8.0)**: Ctrl+K palette with fuzzy project/action search,
+  project actions, command recency, Ctrl+1–8 navigation, F1 shortcut help, and
+  registry-backed Dashboard / Projects context menus with solution targets.
+- **Activity & tray (v0.8.0)**: running/failure badges, completion toasts,
+  retry/open-log/copy-error actions, optional minimize-to-tray, and local-only
+  background health checks with deduplicated notices.
 - **Scan roots (v0.7.0)**: any number of roots, each with its own depth (1–8),
   enabled flag and ordered ignore globs (`!` re-includes). The Settings page
   lists the rules the scanner really uses and previews whether a relative path

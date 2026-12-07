@@ -381,10 +381,11 @@
             SelectionMode="None"
             IsItemClickEnabled="True"
             ItemClick="ProjectsGrid_ItemClick"
+            ContainerContentChanging="ProjectsGrid_ContainerContentChanging"
             ItemTemplate="{StaticResource ProjectCardTemplate}"
             ItemContainerStyle="{StaticResource ProjectCardContainerStyle}"
             Padding="0,2,0,0"
-            ToolTipService.ToolTip="Click a card for actions: open in Explorer / open in Visual Studio"/>
+            ToolTipService.ToolTip="Click or right-click a card for project actions"/>
 
         <!-- Empty state: a scan that found nothing is not an error. -->
         <Border

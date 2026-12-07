@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DevDesk.Models;
@@ -53,6 +54,7 @@ public sealed class ActivityCenter
 
     private int _sequence;
     private int _failures;
+    private int _unacknowledgedFailures;
 
     public ActivityCenter(
         TimeProvider? time = null,
@@ -118,8 +120,68 @@ public sealed class ActivityCenter
         }
     }
 
+    public int RunningCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _operations.Count(operation => operation.IsRunning);
+            }
+        }
+    }
+
+    public int FinishedCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _operations.Count(operation => operation.IsFinished);
+            }
+        }
+    }
+
+    public int ClearFinished()
+    {
+        int removedCount;
+        lock (_gate)
+        {
+            var finishedIds = new HashSet<string>(
+                _operations.Where(operation => operation.IsFinished).Select(operation => operation.Id),
+                StringComparer.Ordinal);
+            removedCount = finishedIds.Count;
+            if (removedCount == 0)
+            {
+                return 0;
+            }
+
+            _operations.RemoveAll(operation => finishedIds.Contains(operation.Id));
+            foreach (var id in finishedIds)
+            {
+                if (_entries.Remove(id, out var entry))
+                {
+                    entry.Cancellation.Dispose();
+                }
+            }
+
+            Interlocked.Exchange(ref _unacknowledgedFailures, 0);
+        }
+
+        RaiseChanged();
+        return removedCount;
+    }
+
     /// <summary>Failures in this session; the footer badge shows this and nothing else.</summary>
     public int FailureCount => Volatile.Read(ref _failures);
+
+    public int UnacknowledgedFailureCount => Volatile.Read(ref _unacknowledgedFailures);
+
+    public void AcknowledgeFailures()
+    {
+        Interlocked.Exchange(ref _unacknowledgedFailures, 0);
+        RaiseChanged();
+    }
 
     public BuildHistory History => _history;
 
@@ -320,6 +382,7 @@ public sealed class ActivityCenter
             if (outcome.Status == OperationStatus.Failed)
             {
                 Interlocked.Increment(ref _failures);
+                Interlocked.Increment(ref _unacknowledgedFailures);
             }
 
             _entries[id].Completion.TrySetResult(finished);

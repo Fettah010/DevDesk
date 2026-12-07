@@ -1,14 +1,10 @@
-# DevDesk 0.7.0-beta
+# DevDesk 0.8.0-beta
 
-This release brings scale and multi-root capabilities to DevDesk:
+This release adds the v0.8 command center:
 
-- **Multi-root configuration**: Configure multiple local repository roots with per-root depth, enabled state, and custom ignore rules.
-- **Ignore rules**: Root-relative glob matching with ordered `!` negation, default exclusions, and preview of excluded repositories.
-- **Worktree and submodule identity**: Safe pointer parsing, distinct working tree paths with worktree badges, and cross-root deduplication.
-- **Persistent scan cache**: Schema-v2 persistent cache for instant warm start and cache-first painting with background revalidation.
-- **Root-scoped change watcher**: Debounced filesystem invalidation, checkout-targeted card refresh, and reconciliation fallback.
-- **Progressive scanning**: Progressive immutable catalog snapshots with real pending card affordances and stable ordering.
-- **Search, filter, and sort**: In-memory instant search across name, path, branch, and versions; sort options and persisted saved views.
-- **Project organization**: Persisted favorites/pins, colored tags, recently opened tracking, and hide-archived preference.
-- **Workspace expansion**: On-demand detection and launching of solutions, projects, and components within repositories.
-- **Performance instrumentation**: Startup marks, M1–M6 tracking, UI dispatcher delay attribution, and diagnostics reporting.
+- **Command palette**: Search commands and loaded projects with fuzzy ranking, recent-use weighting, and direct project actions.
+- **Keyboard controls**: Global navigation/build shortcuts and an F1 shortcut guide.
+- **Activity center**: Running and unacknowledged-failure badges, completion toasts with retry/log/error actions, and a clear-finished control.
+- **System tray**: Optional minimize/close-to-tray, restore/scan/exit actions, shell notifications while inactive, and local-only background repository health checks.
+- **Project context menus**: Shared registry-backed menus on Dashboard cards and Projects rows, including discovered solution/project targets.
+- **Startup responsiveness**: Palette XAML is initialized after the main window is visible.

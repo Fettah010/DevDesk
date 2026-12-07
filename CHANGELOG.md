@@ -9,6 +9,21 @@ allowed; the tag suffix (`-beta`, `-dev`) selects the release channel.
 
 ## [Unreleased]
 
+## [0.8.0-beta] — 2026-12-07
+
+### Added
+
+- **Command center**: a searchable command palette with project-specific actions, fuzzy ranking, and recency weighting.
+- **Keyboard map**: global navigation/build shortcuts and an F1 shortcut guide.
+- **Activity notifications**: running/failure badges, completion toasts with retry/log/error actions, and a clear-finished control.
+- **System tray**: optional minimize/close-to-tray, restore/scan/exit menu, and local-only background Git health checks with deduplicated notices.
+- **Unified project menus**: Dashboard and Projects context menus use the command registry and include discovered solution/project targets.
+
+### Changed
+
+- Palette UI is created after the window becomes visible to preserve startup responsiveness.
+- Inactive-window notifications use the Windows notification-area shell fallback when tray mode is enabled.
+
 ## [0.7.0-beta] — 2026-11-09
 
 ### Added
@@ -89,5 +104,7 @@ allowed; the tag suffix (`-beta`, `-dev`) selects the release channel.
   own checkout, skip hygiene folders and can be cancelled.
 - `UpdateService` no longer blocks the UI thread while resolving its manager.
 
-[Unreleased]: https://github.com/Fettah010/DevDesk/compare/v0.1.0-beta...HEAD
+[Unreleased]: https://github.com/Fettah010/DevDesk/compare/v0.8.0-beta...HEAD
+[0.8.0-beta]: https://github.com/Fettah010/DevDesk/releases/tag/v0.8.0-beta
+[0.7.0-beta]: https://github.com/Fettah010/DevDesk/releases/tag/v0.7.0-beta
 [0.1.0-beta]: https://github.com/Fettah010/DevDesk/releases/tag/v0.1.0-beta

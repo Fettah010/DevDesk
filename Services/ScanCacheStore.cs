@@ -33,6 +33,14 @@ public sealed class ScanCacheStore
 
     public string CachePath => _store.Path;
 
+    public void Clear()
+    {
+        if (File.Exists(CachePath))
+        {
+            File.Delete(CachePath);
+        }
+    }
+
     public CatalogSnapshot? Load(IReadOnlyList<ScanRootSettings> roots)
     {
         var result = _store.Load();

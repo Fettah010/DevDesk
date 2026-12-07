@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using DevDesk.Controls;
 using Microsoft.UI.Dispatching;
@@ -12,6 +14,8 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Text;
+using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using DevDesk.Models;
 using DevDesk.Pages;
@@ -25,6 +29,9 @@ public sealed partial class MainWindow : Window
     private const uint MonitorDefaultToPrimary = 1;
     private readonly DispatcherQueueTimer _placementTimer;
     private readonly DispatcherQueueTimer _activityTimer;
+    private readonly HashSet<string> _notifiedOperationIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<FrameworkElement, DispatcherQueueTimer> _toastTimers = new();
+    private CommandPalette? _palette;
     private DispatcherQueueTimer? _uiHeartbeatTimer;
     private readonly UiThreadHeartbeat _uiHeartbeat = new();
     private Grid? _runningStrip;
@@ -36,10 +43,14 @@ public sealed partial class MainWindow : Window
     private TextBlock? _recentSummary;
     private Flyout? _recentFlyout;
     private RecentActivityFlyout? _recentActivityContent;
+    private SystemTrayService? _trayService;
     private bool _placementRestored;
     private bool _closed;
     private bool _activitySubscribed;
+    private bool _healthMonitorSubscribed;
     private bool _routeRestoreQueued;
+    private bool _acceleratorsRegistered;
+    private bool _windowActive;
 
     public MainWindow()
     {
@@ -76,8 +87,14 @@ public sealed partial class MainWindow : Window
 
         using (PerfCounters.Current.BeginUiOperation("window subscriptions setup"))
         {
+            foreach (var operation in AppServices.Activity.Operations)
+            {
+                _notifiedOperationIds.Add(operation.Id);
+            }
             AppServices.Activity.Changed += Activity_Changed;
             _activitySubscribed = true;
+            AppServices.HealthMonitor.Changed += HealthMonitor_Changed;
+            _healthMonitorSubscribed = true;
             AppWindow.Changed += AppWindow_Changed;
         }
         Activated += MainWindow_Activated;
@@ -109,7 +126,309 @@ public sealed partial class MainWindow : Window
         _activityTimer.IsRepeating = true;
         _activityTimer.Tick += (_, _) => UpdateRunningElapsed();
 
+        RegisterKeyboardAccelerators();
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => _ = EnsurePaletteCreated());
+        var trayError = ApplyTraySetting();
+        if (trayError is not null)
+        {
+            SettingsService.Current.Settings.Features.MinimizeToTray = false;
+            SettingsService.Current.Save();
+            LoggingService.Log.Error("Tray setup failed; the setting was disabled: {Reason}", trayError);
+        }
         RefreshActivitySurfaces();
+    }
+
+    internal string? ApplyTraySetting()
+    {
+        if (!SettingsService.Current.Settings.Features.MinimizeToTray)
+        {
+            _trayService?.Dispose();
+            _trayService = null;
+            return null;
+        }
+
+        if (_trayService is not null)
+        {
+            return null;
+        }
+
+        try
+        {
+            _trayService = new SystemTrayService(
+                WinRT.Interop.WindowNative.GetWindowHandle(this),
+                TrayTooltip(),
+                () =>
+                {
+                    _trayService?.RestoreWindow();
+                    BringToFront();
+                },
+                () => _ = InvokeCommandAsync("catalog.scan"),
+                ExitFromTray,
+                () =>
+                {
+                    _trayService?.RestoreWindow();
+                    BringToFront();
+                    Navigate(Routes.Activity);
+                });
+            return null;
+        }
+        catch (Exception ex) when (ex is Win32Exception or DllNotFoundException or EntryPointNotFoundException)
+        {
+            _trayService?.Dispose();
+            _trayService = null;
+            LoggingService.Log.Error(ex, "Could not enable system tray integration");
+            return ex.Message;
+        }
+    }
+
+    private string TrayTooltip()
+    {
+        var repositories = AppServices.Catalog.Snapshot.Projects.Count;
+        var running = AppServices.Activity.RunningCount;
+        return running > 0
+            ? $"DevDesk · {repositories} repositories · {running} operation(s) running"
+            : $"DevDesk · {repositories} repositories monitored";
+    }
+
+    private void ExitFromTray()
+    {
+        foreach (var operation in AppServices.Activity.Operations.Where(item => !item.IsFinished))
+        {
+            AppServices.Activity.Cancel(operation.Id);
+        }
+
+        Application.Current.Exit();
+    }
+
+    private void RegisterKeyboardAccelerators()
+    {
+        if (_acceleratorsRegistered)
+        {
+            return;
+        }
+
+        foreach (var command in AppServices.Commands.Commands)
+        {
+            foreach (var shortcut in command.Shortcuts)
+            {
+                var accelerator = new KeyboardAccelerator
+                {
+                    Key = shortcut.Key,
+                    Modifiers = shortcut.Modifiers,
+                };
+                accelerator.Invoked += (sender, args) =>
+                {
+                    args.Handled = true;
+                    _ = InvokeCommandAsync(command.Id, AppServices.CommandSelection.SelectedProject);
+                };
+                WindowRoot.KeyboardAccelerators.Add(accelerator);
+            }
+        }
+
+        _acceleratorsRegistered = true;
+    }
+
+    private void Palette_CommandRequested(object? sender, CommandPaletteResult result)
+    {
+        _palette?.Close();
+        _ = InvokeCommandAsync(result.Command.Id, result.Project);
+    }
+
+    private void Palette_DismissRequested(object? sender, EventArgs e)
+    {
+        _palette?.Close();
+        RootNavigationView.Focus(FocusState.Programmatic);
+    }
+
+    private CommandPalette EnsurePaletteCreated()
+    {
+        if (_palette is not null)
+        {
+            return _palette;
+        }
+
+        _palette = new CommandPalette();
+        Grid.SetRowSpan(_palette, 2);
+        WindowRoot.Children.Add(_palette);
+        _palette.CommandRequested += Palette_CommandRequested;
+        _palette.DismissRequested += Palette_DismissRequested;
+        return _palette;
+    }
+
+    private async Task InvokeCommandAsync(string id, ProjectModel? project = null, object? parameter = null)
+    {
+        try
+        {
+            await AppServices.Commands.ExecuteAsync(
+                id,
+                new CommandExecutionContext(DispatchCommandAsync, project, parameter));
+        }
+        catch (Exception ex)
+        {
+            LoggingService.Log.Error(ex, "Command {CommandId} failed", id);
+            await ShowCommandErrorAsync("Command failed", ex.Message);
+        }
+    }
+
+    internal Task ExecuteCommandFromUiAsync(string id, ProjectModel project, object? parameter = null) =>
+        InvokeCommandAsync(id, project, parameter);
+
+    private async Task DispatchCommandAsync(string id, ProjectModel? project, object? parameter)
+    {
+        if (id.StartsWith("nav.", StringComparison.Ordinal))
+        {
+            Navigate(id["nav.".Length..]);
+            return;
+        }
+
+        switch (id)
+        {
+            case "catalog.scan":
+            case "catalog.refresh":
+                await AppServices.Catalog.RefreshAsync();
+                return;
+            case "palette.open":
+                OpenPalette();
+                return;
+            case "help.shortcuts":
+                await ShowShortcutsHelpAsync();
+                return;
+            case "tools.exportLogs":
+                Navigate(Routes.Diagnostics);
+                return;
+            case "tools.clearCache":
+                AppServices.Catalog.ClearCache();
+                await AppServices.Catalog.RefreshAsync();
+                return;
+        }
+
+        if (project is null)
+        {
+            throw new InvalidOperationException("Select a project first, then run this command again.");
+        }
+
+        AppServices.CommandSelection.Select(project);
+        switch (id)
+        {
+            case "project.open":
+            case "project.release":
+                AppServices.CommandSelection.Select(project);
+                Navigate(id == "project.release" ? Routes.GitHub : Routes.Projects);
+                return;
+            case "project.publish":
+            case "project.changes":
+            case "project.commit":
+                AppServices.CommandSelection.Select(project, id);
+                Navigate(Routes.Projects);
+                return;
+            case "project.openExplorer":
+                if (!ProjectOpenActions.OpenInExplorer(project.Path))
+                {
+                    throw new InvalidOperationException($"Could not open '{project.Path}' in File Explorer.");
+                }
+
+                _ = AppServices.Organization.MarkOpened(project.Path);
+                return;
+            case "project.openVs":
+                var target = parameter as string ?? ProjectOpenActions.FindSolutionOrProject(project.Path);
+                if (target is null || !ProjectOpenActions.OpenWithDefaultApp(target))
+                {
+                    throw new InvalidOperationException($"Could not find or open a solution or project for '{project.Path}'.");
+                }
+
+                _ = AppServices.Organization.MarkOpened(project.Path);
+                return;
+            case "project.build":
+            case "project.run":
+                StartProjectBuild(project, run: id == "project.run");
+                return;
+            case "project.pin":
+                AppServices.CommandSelection.Select(project);
+                var current = AppServices.Organization.Get(project.Path);
+                if (!AppServices.Organization.SetPinned(project.Path, !current.IsPinned))
+                {
+                    throw new InvalidOperationException("The project's pinned state could not be saved.");
+                }
+
+                return;
+            case "project.copyPath":
+                AppServices.CommandSelection.Select(project);
+                var package = new DataPackage();
+                package.SetText(project.Path);
+                Clipboard.SetContent(package);
+                return;
+            default:
+                throw new KeyNotFoundException($"Command '{id}' has no application handler.");
+        }
+    }
+
+    private void StartProjectBuild(ProjectModel project, bool run)
+    {
+        var resolution = BuildService.ResolveProfile(project, AppServices.Settings.Settings);
+        if (resolution.Profile is not { } profile)
+        {
+            throw new InvalidOperationException(resolution.Reason ?? "This project has no build target.");
+        }
+
+        if (run)
+        {
+            var runResolution = BuildService.ResolveRunTarget(profile);
+            if (!runResolution.CanRun)
+            {
+                throw new InvalidOperationException(runResolution.Reason ?? "This project cannot be run.");
+            }
+
+            _ = AppServices.Builds.Run(project, profile);
+        }
+        else
+        {
+            _ = AppServices.Builds.Build(project, profile);
+        }
+    }
+
+    private void OpenPalette()
+    {
+        var snapshot = AppServices.Catalog.Snapshot;
+        IEnumerable<ProjectModel> projects = snapshot.Self is null
+            ? snapshot.Projects
+            : snapshot.Projects.Append(snapshot.Self).ToArray();
+        EnsurePaletteCreated().Open(projects);
+    }
+
+    private async Task ShowShortcutsHelpAsync()
+    {
+        var groups = AppServices.Commands.Commands
+            .Where(command => command.Shortcuts.Count > 0)
+            .GroupBy(command => command.Category)
+            .OrderBy(group => group.Key)
+            .Select(group => $"{group.Key.ToString().ToUpperInvariant()}\n"
+                + string.Join(Environment.NewLine, group.Select(command =>
+                    $"{string.Join(" / ", command.Shortcuts)}    {command.Title}")));
+        var dialog = new ContentDialog
+        {
+            Title = "Keyboard shortcuts",
+            Content = string.Join(Environment.NewLine + Environment.NewLine, groups),
+            CloseButtonText = "Close",
+            XamlRoot = Content.XamlRoot,
+        };
+        await dialog.ShowAsync();
+    }
+
+    private async Task ShowCommandErrorAsync(string title, string message)
+    {
+        if (_closed || Content.XamlRoot is null)
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = message,
+            CloseButtonText = "Close",
+            XamlRoot = Content.XamlRoot,
+        };
+        await dialog.ShowAsync();
     }
 
     private void CreateFooterMenuItems()
@@ -127,13 +446,22 @@ public sealed partial class MainWindow : Window
         RootNavigationView.FooterMenuItems.Add(CreateNavigationItem("Diagnostics", "diagnostics", "\uE9D9"));
     }
 
-    private static NavigationViewItem CreateNavigationItem(string title, string tag, string glyph) =>
-        new()
+    private static NavigationViewItem CreateNavigationItem(string title, string tag, string glyph)
+    {
+        var item = new NavigationViewItem
         {
             Content = title,
             Tag = tag,
             Icon = new FontIcon { Glyph = glyph },
         };
+        if (AppServices.Commands.TryGet($"nav.{tag}", out var command)
+            && command.Shortcuts.Count > 0)
+        {
+            ToolTipService.SetToolTip(item, $"{title} ({string.Join(" / ", command.Shortcuts)})");
+        }
+
+        return item;
+    }
 
     private void CreateHeaderControls()
     {
@@ -161,6 +489,16 @@ public sealed partial class MainWindow : Window
         AutomationProperties.SetName(themeButton, "Cycle app theme");
         ToolTipService.SetToolTip(themeButton, "Theme - click to cycle System / Light / Dark");
         left.Children.Add(themeButton);
+
+        var paletteButton = new Button
+        {
+            CornerRadius = new CornerRadius(8),
+            Content = new FontIcon { Glyph = "\uE721", FontSize = 14 },
+        };
+        paletteButton.Click += (_, _) => _ = InvokeCommandAsync("palette.open");
+        AutomationProperties.SetName(paletteButton, "Open command palette");
+        ToolTipService.SetToolTip(paletteButton, "Command palette (Ctrl+K)");
+        left.Children.Add(paletteButton);
         AppHeader.Children.Add(left);
 
         _runningStrip = new Grid
@@ -431,7 +769,8 @@ public sealed partial class MainWindow : Window
 
     private async void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
-        if (_routeRestoreQueued || args.WindowActivationState == WindowActivationState.Deactivated)
+        _windowActive = args.WindowActivationState != WindowActivationState.Deactivated;
+        if (_routeRestoreQueued || !_windowActive)
         {
             return;
         }
@@ -496,6 +835,11 @@ public sealed partial class MainWindow : Window
 
     private void Navigate(string tag)
     {
+        if (tag == Routes.Activity)
+        {
+            AppServices.Activity.AcknowledgeFailures();
+        }
+
         using (PerfCounters.Current.BeginUiOperation($"navigate to {tag}"))
         {
             using (PerfCounters.Current.BeginUiOperation("navigate: frame"))
@@ -522,7 +866,198 @@ public sealed partial class MainWindow : Window
     // -------------------------------------------------------------------------
 
     private void Activity_Changed(object? sender, EventArgs e) =>
-        DispatcherQueue.TryEnqueue(RefreshActivitySurfaces);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshActivitySurfaces();
+            foreach (var operation in AppServices.Activity.Operations)
+            {
+                if (operation.IsFinished && _notifiedOperationIds.Add(operation.Id))
+                {
+                    ShowCompletionToast(operation);
+                }
+            }
+        });
+
+    private void HealthMonitor_Changed(object? sender, RepositoryHealthChangedEventArgs e) =>
+        DispatcherQueue.TryEnqueue(() => ShowHealthToast(e));
+
+    private void ShowHealthToast(RepositoryHealthChangedEventArgs e)
+    {
+        var status = e.Status;
+        NotifyWhenInactive(
+            $"{e.Project.Name} needs attention",
+            $"{status.Files.Count} changed file(s) · {status.Ahead} ahead · {status.Behind} behind");
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(new TextBlock
+        {
+            Text = $"{e.Project.Name} needs attention",
+            FontWeight = FontWeights.SemiBold,
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = $"{status.Files.Count} changed file(s) · {status.Ahead} ahead · {status.Behind} behind",
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        AddToastButton(actions, "Open project", () =>
+        {
+            AppServices.CommandSelection.Select(e.Project);
+            Navigate(Routes.Projects);
+            return true;
+        });
+        AddToastButton(actions, "Dismiss", () => true);
+        content.Children.Add(actions);
+        AddToast(new Border
+        {
+            Width = 380,
+            Padding = new Thickness(14),
+            Style = (Style)Application.Current.Resources["DevCardStyle"],
+            Child = content,
+        });
+    }
+
+    private void ShowCompletionToast(Models.Operation operation)
+    {
+        if (operation.Status == Models.OperationStatus.Canceled)
+        {
+            return;
+        }
+
+        NotifyWhenInactive(
+            operation.Status == Models.OperationStatus.Failed
+                ? $"{operation.Title} failed"
+                : $"{operation.Title} completed",
+            operation.FirstError ?? $"{operation.ProjectName} · {operation.DurationText}");
+
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(new TextBlock
+        {
+            Text = operation.Status == Models.OperationStatus.Failed
+                ? $"{operation.Title} failed"
+                : $"{operation.Title} completed",
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = operation.FirstError ?? $"{operation.ProjectName} · {operation.DurationText}",
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            MaxLines = 3,
+        });
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        if (operation.Status == Models.OperationStatus.Failed)
+        {
+            if (!string.IsNullOrWhiteSpace(operation.LogPath) && System.IO.File.Exists(operation.LogPath))
+            {
+                AddToastButton(actions, "Open log", () =>
+                    ProjectOpenActions.OpenWithDefaultApp(operation.LogPath));
+            }
+
+            AddToastButton(actions, "Retry", () => AppServices.Activity.Retry(operation.Id) is not null);
+            if (!string.IsNullOrWhiteSpace(operation.FirstError))
+            {
+                AddToastButton(actions, "Copy error", () =>
+                {
+                    var package = new DataPackage();
+                    package.SetText(operation.FirstError);
+                    Clipboard.SetContent(package);
+                    return true;
+                });
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(operation.OutputPath))
+        {
+            AddToastButton(actions, "Open output", () =>
+                System.IO.Directory.Exists(operation.OutputPath)
+                    ? ProjectOpenActions.OpenInExplorer(operation.OutputPath)
+                    : ProjectOpenActions.OpenWithDefaultApp(operation.OutputPath));
+        }
+        else
+        {
+            AddToastButton(actions, "Activity", () =>
+            {
+                Navigate(Routes.Activity);
+                return true;
+            });
+        }
+
+        AddToastButton(actions, "Dismiss", () => true);
+        content.Children.Add(actions);
+        var toast = new Border
+        {
+            Width = 380,
+            Padding = new Thickness(14),
+            Style = (Style)Application.Current.Resources["DevCardStyle"],
+            Child = content,
+        };
+        AddToast(toast);
+    }
+
+    private void NotifyWhenInactive(string title, string message)
+    {
+        if (_trayService is { } tray && (tray.IsWindowHidden || !_windowActive))
+        {
+            tray.ShowNotification(title, message);
+        }
+    }
+
+    private void AddToast(Border toast)
+    {
+        ToastHost.Children.Add(toast);
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(6);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => RemoveToast(toast);
+        _toastTimers.Add(toast, timer);
+        timer.Start();
+    }
+
+    private void AddToastButton(Panel panel, string title, Func<bool> action)
+    {
+        var button = new Button
+        {
+            Content = title,
+            Padding = new Thickness(8, 4, 8, 4),
+            CornerRadius = new CornerRadius(6),
+        };
+        button.Click += (_, _) =>
+        {
+            action();
+            if (button.Parent is FrameworkElement parent
+                && parent.Parent is StackPanel content
+                && content.Parent is Border toast)
+            {
+                RemoveToast(toast);
+            }
+        };
+        panel.Children.Add(button);
+    }
+
+    private void RemoveToast(FrameworkElement toast)
+    {
+        if (_toastTimers.Remove(toast, out var timer))
+        {
+            timer.Stop();
+        }
+
+        if (toast.Parent is Panel parent)
+        {
+            parent.Children.Remove(toast);
+        }
+    }
 
     private void RefreshActivitySurfaces()
     {
@@ -557,11 +1092,19 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        var failures = AppServices.Activity.FailureCount;
+        var runningCount = AppServices.Activity.RunningCount;
+        var failures = AppServices.Activity.UnacknowledgedFailureCount;
         if (_activityBadge is not null)
         {
-            _activityBadge.Value = failures;
-            _activityBadge.Visibility = failures > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _activityBadge.Value = runningCount > 0 ? runningCount : failures;
+            _activityBadge.Visibility = runningCount > 0 || failures > 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            AutomationProperties.SetName(
+                _activityBadge,
+                runningCount > 0
+                    ? $"{runningCount} active operation(s)"
+                    : $"{failures} unacknowledged operation failure(s)");
         }
 
         var latest = AppServices.Activity.Operations.FirstOrDefault();
@@ -571,6 +1114,8 @@ public sealed partial class MainWindow : Window
             ? "No runs yet"
             : $"{latest.Title} · {latest.StatusLabel}";
         }
+
+        _trayService?.UpdateTooltip(TrayTooltip());
     }
 
     private void UpdateRunningElapsed()
@@ -665,9 +1210,21 @@ public sealed partial class MainWindow : Window
         {
             AppServices.Activity.Changed -= Activity_Changed;
         }
+        if (_healthMonitorSubscribed)
+        {
+            AppServices.HealthMonitor.Changed -= HealthMonitor_Changed;
+        }
 
         _activityTimer.Stop();
         _uiHeartbeatTimer?.Stop();
+        _trayService?.Dispose();
+        _trayService = null;
+        AppServices.HealthMonitor.Dispose();
+        foreach (var timer in _toastTimers.Values)
+        {
+            timer.Stop();
+        }
+        _toastTimers.Clear();
 
         // Flush the pending debounce: the last resize is often the one that counts.
         _placementTimer.Stop();

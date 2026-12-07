@@ -175,6 +175,8 @@ public sealed class ProjectCatalog
 
     public string ScanRoot => _engine.ScanRoot;
 
+    public void ClearCache() => _cache?.Clear();
+
     public bool CancelCurrentScan()
     {
         CancellationTokenSource? cancellation;

@@ -30,6 +30,14 @@ public sealed partial class SettingsPage : Page
         IgnoresText.Text = string.Join(" · ", PathHygiene.IgnoredFolderNames);
 
         SelectChannelIndex(settings.Channel);
+        MinimizeToTrayToggle.IsOn = settings.Settings.Features.MinimizeToTray;
+        BackgroundHealthToggle.IsOn = settings.Settings.Features.BackgroundHealthCheck;
+        HealthIntervalBox.SelectedIndex = settings.Settings.Features.HealthCheckIntervalMinutes switch
+        {
+            30 => 1,
+            60 => 2,
+            _ => 0,
+        };
         _initialising = false;
         RefreshGitHubCredentialStatus();
 
@@ -37,6 +45,56 @@ public sealed partial class SettingsPage : Page
         {
             ShowInfoBar(settings.LastLoad.Warning!, InfoBarSeverity.Warning);
         }
+    }
+
+    private void MinimizeToTrayToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initialising)
+        {
+            return;
+        }
+
+        SettingsService.Current.Settings.Features.MinimizeToTray = MinimizeToTrayToggle.IsOn;
+        SettingsService.Current.Save();
+        var error = App.MainWindowInstance?.ApplyTraySetting();
+        if (error is not null)
+        {
+            SettingsService.Current.Settings.Features.MinimizeToTray = false;
+            SettingsService.Current.Save();
+            MinimizeToTrayToggle.IsOn = false;
+            ShowInfoBar($"System tray could not be enabled: {error}", InfoBarSeverity.Error);
+        }
+    }
+
+    private void BackgroundHealthToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initialising)
+        {
+            return;
+        }
+
+        var features = SettingsService.Current.Settings.Features;
+        features.BackgroundHealthCheck = BackgroundHealthToggle.IsOn;
+        SettingsService.Current.Save();
+        AppServices.HealthMonitor.Configure(
+            features.BackgroundHealthCheck,
+            features.HealthCheckIntervalMinutes);
+    }
+
+    private void HealthIntervalBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initialising || HealthIntervalBox.SelectedItem is not ComboBoxItem item
+            || !int.TryParse(item.Tag?.ToString(), out var minutes))
+        {
+            return;
+        }
+
+        var features = SettingsService.Current.Settings.Features;
+        features.HealthCheckIntervalMinutes = minutes;
+        SettingsService.Current.Save();
+        AppServices.HealthMonitor.Configure(
+            features.BackgroundHealthCheck,
+            features.HealthCheckIntervalMinutes);
     }
 
     private ScanRootSettings? SelectedRoot => RootList.SelectedItem as ScanRootSettings;

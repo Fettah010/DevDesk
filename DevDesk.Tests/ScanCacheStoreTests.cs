@@ -10,6 +10,19 @@ namespace DevDesk.Tests;
 public class ScanCacheStoreTests
 {
     [Fact]
+    public void Clear_RemovesPersistedSnapshot()
+    {
+        using var sandbox = new SettingsSandbox();
+        var path = Path.Combine(sandbox.Directory, "scan-cache.json");
+        File.WriteAllText(path, "{}");
+        var store = new ScanCacheStore(new JsonStore(path));
+
+        store.Clear();
+
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public void ScanCache_RoundTripsSnapshotAsCachedData()
     {
         using var sandbox = new SettingsSandbox();

@@ -204,6 +204,46 @@
                 </ctk:SettingsCard>
 
                 <TextBlock
+                    Text="COMMAND &amp; DESKTOP"
+                    Style="{ThemeResource CaptionTextBlockStyle}"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Margin="0,12,0,0"/>
+
+                <ctk:SettingsCard
+                    Header="Minimize to system tray"
+                    Description="Keep DevDesk running in the notification area when the window is minimized or closed.">
+                    <ToggleSwitch
+                        x:Name="MinimizeToTrayToggle"
+                        Header="Keep DevDesk running in the tray"
+                        OnContent="Enabled"
+                        OffContent="Disabled"
+                        Toggled="MinimizeToTrayToggle_Toggled"/>
+                </ctk:SettingsCard>
+
+                <ctk:SettingsCard
+                    Header="Background repository health"
+                    Description="Periodically inspect local Git status only. No fetch, pull, or network access.">
+                    <StackPanel Spacing="8">
+                        <ToggleSwitch
+                            x:Name="BackgroundHealthToggle"
+                            Header="Check repository health in the background"
+                            OnContent="Enabled"
+                            OffContent="Disabled"
+                            Toggled="BackgroundHealthToggle_Toggled"/>
+                        <ComboBox
+                            x:Name="HealthIntervalBox"
+                            Header="Check interval"
+                            SelectionChanged="HealthIntervalBox_SelectionChanged"
+                            Width="180">
+                            <ComboBoxItem Content="15 minutes" Tag="15"/>
+                            <ComboBoxItem Content="30 minutes" Tag="30"/>
+                            <ComboBoxItem Content="1 hour" Tag="60"/>
+                        </ComboBox>
+                    </StackPanel>
+                </ctk:SettingsCard>
+
+                <TextBlock
                     Text="ABOUT"
                     Style="{ThemeResource CaptionTextBlockStyle}"
                     FontWeight="SemiBold"
